@@ -15,20 +15,34 @@ function createSeededSlotRng(seed: number): Rng {
 }
 
 export function isPresentationFrequencyE2eFlow(
-  raw: string | readonly string[] | undefined,
+  raw: string | undefined,
   isDev: boolean = typeof __DEV__ !== "undefined" && __DEV__,
 ): boolean {
   if (!isDev) return false;
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  return value === PRESENTATION_FREQUENCY_E2E_FLOW;
+  return raw === PRESENTATION_FREQUENCY_E2E_FLOW;
 }
 
-export function createPresentationFrequencyE2eRng(
-  raw: string | readonly string[] | undefined,
-  isDev: boolean = typeof __DEV__ !== "undefined" && __DEV__,
-): Rng | undefined {
-  if (!isPresentationFrequencyE2eFlow(raw, isDev)) {
-    return undefined;
-  }
-  return createSeededSlotRng(PRESENTATION_FREQUENCY_E2E_SEED);
+export function createInitialLocalTableE2eRngClaimer(options?: {
+  readonly getRawFlow?: () => string | undefined;
+  readonly getIsDev?: () => boolean;
+}) {
+  let claimed: { readonly sessionId: string; readonly rng: Rng } | null = null;
+  const getRawFlow = options?.getRawFlow ?? (() => process.env.EXPO_PUBLIC_E2E_FLOW);
+  const getIsDev = options?.getIsDev ?? (() => typeof __DEV__ !== "undefined" && __DEV__);
+
+  return (sessionId: string | undefined): Rng | undefined => {
+    if (!sessionId || !isPresentationFrequencyE2eFlow(getRawFlow(), getIsDev())) {
+      return undefined;
+    }
+    if (claimed === null) {
+      claimed = {
+        sessionId,
+        rng: createSeededSlotRng(PRESENTATION_FREQUENCY_E2E_SEED),
+      };
+      return claimed.rng;
+    }
+    return claimed.sessionId === sessionId ? claimed.rng : undefined;
+  };
 }
+
+export const claimInitialLocalTableE2eRng = createInitialLocalTableE2eRngClaimer();

@@ -451,7 +451,11 @@ jobs:
           xcrun simctl uninstall "$UDID" "$BUNDLE_ID" 2>/dev/null || true
           xcrun simctl install "$UDID" "$APP_PATH"
 
-          CI=1 npx expo start --localhost --port 8081 --clear >"$METRO_LOG" 2>&1 &
+          EXPO_E2E_FLOW=""
+          if [ "$FLOW_PATH" = ".maestro/presentation-frequency.yaml" ]; then
+            EXPO_E2E_FLOW="presentation-frequency"
+          fi
+          CI=1 EXPO_PUBLIC_E2E_FLOW="$EXPO_E2E_FLOW" npx expo start --localhost --port 8081 --clear >"$METRO_LOG" 2>&1 &
           METRO_PID=$!
 
           METRO_READY=false
