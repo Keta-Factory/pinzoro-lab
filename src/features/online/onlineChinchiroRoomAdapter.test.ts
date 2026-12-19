@@ -1,0 +1,614 @@
+import { describe, expect, it, vi } from "vitest";
+import type {
+  CommitOnlineChinchiroRollResult,
+  OnlineChinchiroService,
+} from "@/application/onlineChinchiro/onlineChinchiroContract";
+import {
+  buildOnlineChinchiroStateSyncPayload,
+  resolveActiveChinchiroTurnMeta,
+  resolveTurnBannerAckSyncAction,
+} from "@/domain/games/chinchiro/onlineChinchiroSync";
+import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
+import {
+  createInitialOnlineTurnBannerGateState,
+  recordOnlineTurnBannerAck,
+  syncOnlineTurnBannerGate,
+} from "@/domain/games/chinchiro/onlineTurnBannerGate";
+import { createChinchiroRound } from "@/domain/games/chinchiro/roundState";
+import { buildChinchiroTurnKey } from "@/domain/games/chinchiro/turnBanner";
+import { reconcileTrackedRoundWithSnapshot } from "@/domain/session/onlineRoundSync";
+import { createOnlineChinchiroRoomBridge } from "@/features/online/onlineChinchiroRoomAdapter";
+import type { RoomEvent } from "@/infrastructure/db/mappers";
+import type { RoomSnapshot } from "@/infrastructure/db/sessionRepository";
+import type { RoomChannel } from "@/infrastructure/realtime/roomChannel";
+
+const P1 = "11111111-1111-4111-8111-111111111111";
+const P2 = "22222222-2222-4222-8222-222222222222";
+
+function createSnapshot(): RoomSnapshot {
+  return {
+    session: {
+      id: "session-1",
+      mode: "online",
+      status: "playing",
+      inviteCode: "ABC123",
+      hostUserId: "u1",
+      createdAt: "2026-12-19T00:00:00Z",
+      endedAt: null,
+      settings: {
+        gameType: "chinchiro",
+        initialChips: 1000,
+        baseBet: 100,
+        maxRolls: 3,
+        allowVita: false,
+        vitaTriggerRate: 0,
+        chipTheme: "classic",
+        activeRoundLineup: {
+          roundNo: 1,
+          cycleNo: 1,
+          gameType: "chinchiro",
+          parentId: P1,
+          childIds: [P2],
+          baseBet: 100,
+          dealVersion: 1,
+        },
+        pendingSettlement: null,
+      },
+    },
+    participants: [
+      {
+        id: P1,
+        sessionId: "session-1",
+        userId: "u1",
+        displayName: "親",
+        seatOrder: 0,
+        initialChips: 1000,
+        addedChips: 0,
+        currentChips: 1000,
+      },
+      {
+        id: P2,
+        sessionId: "session-1",
+        userId: "u2",
+        displayName: "子",
+        seatOrder: 1,
+        initialChips: 1000,
+        addedChips: 0,
+        currentChips: 1000,
+      },
+    ],
+    roundCount: 0,
+    lastRound: null,
+  };
+}
+
+function createBridgeHarness(options?: {
+  readonly isHost?: boolean;
+  readonly selfParticipantId?: string;
+  readonly bannerReady?: boolean;
+  readonly rollDice?: () => readonly [
+    1 | 2 | 3 | 4 | 5 | 6,
+    1 | 2 | 3 | 4 | 5 | 6,
+    1 | 2 | 3 | 4 | 5 | 6,
+  ];
+  readonly service?: OnlineChinchiroService;
+}) {
+  const snapshotRef = { current: createSnapshot() as RoomSnapshot | null };
+  const trackedRoundRef = {
+    current: {
+      roundNo: 1,
+      cycleNo: 1,
+      round: {
+        gameType: "chinchiro" as const,
+        state: createChinchiroRound({
+          parentId: P1,
+          childIds: [P2],
+          baseBet: 100,
+          maxRolls: 3,
+        }),
+      },
+    } as TrackedActiveRound | null,
+  };
+
+  const turnKey = buildChinchiroTurnKey({
+    roundNo: 1,
+    phase: "PARENT_TURN",
+    activePlayerId: P1,
+  });
+  let gate = syncOnlineTurnBannerGate(createInitialOnlineTurnBannerGateState(), turnKey, [P1, P2]);
+  if (options?.bannerReady !== false) {
+    gate = recordOnlineTurnBannerAck(gate, {
+      turnKey,
+      participantId: P1,
+      requiredParticipantIds: [P1, P2],
+    });
+    gate = recordOnlineTurnBannerAck(gate, {
+      turnKey,
+      participantId: P2,
+      requiredParticipantIds: [P1, P2],
+    });
+  }
+  const turnBannerGateRef = { current: gate };
+  const broadcasted: RoomEvent[] = [];
+  const channel: RoomChannel = {
+    broadcast: vi.fn(async (event: RoomEvent) => {
+      broadcasted.push(event);
+    }),
+    unsubscribe: vi.fn(),
+  };
+  const channelRef = { current: channel as RoomChannel | null };
+  const recordOnlineRound = vi.fn(async () => undefined);
+  const settlementTasks: Promise<void>[] = [];
+  const runSerializedSettlement = vi.fn(async (_roundNo: number, task: () => Promise<void>) => {
+    const run = task();
+    settlementTasks.push(run);
+    await run;
+  });
+  const refreshUntilSettledSynced = vi.fn(async (targetRoundNo: number) => {
+    if (snapshotRef.current) {
+      snapshotRef.current = { ...snapshotRef.current, roundCount: targetRoundNo };
+    }
+    return snapshotRef.current;
+  });
+  const events: string[] = [];
+  const errors: (string | null)[] = [];
+
+  const requestStateSync = vi.fn();
+  const bridge = createOnlineChinchiroRoomBridge({
+    sessionId: "session-1",
+    isHostRef: { current: options?.isHost ?? true },
+    isTransitioningRef: { current: false },
+    selfParticipantIdRef: { current: options?.selfParticipantId ?? P1 },
+    channelRef,
+    snapshotRef,
+    trackedRoundRef,
+    turnBannerGateRef,
+    requestStateSync,
+    updateTrackedRound: (next) => {
+      trackedRoundRef.current = next;
+      const meta = resolveActiveChinchiroTurnMeta(next);
+      turnBannerGateRef.current = syncOnlineTurnBannerGate(
+        turnBannerGateRef.current,
+        meta.turnKey,
+        meta.requiredParticipantIds,
+      );
+    },
+    setLastEventText: (text) => {
+      events.push(text);
+    },
+    setError: (msg) => {
+      errors.push(msg);
+    },
+    repository: { recordOnlineRound },
+    runSerializedSettlement,
+    refreshUntilSettledSynced,
+    rollDice: options?.rollDice,
+    service: options?.service,
+  });
+
+  return {
+    bridge,
+    requestStateSync,
+    turnBannerGateRef,
+    snapshotRef,
+    trackedRoundRef,
+    broadcasted,
+    recordOnlineRound,
+    runSerializedSettlement,
+    refreshUntilSettledSynced,
+    events,
+    errors,
+    flushSettlements: async () => {
+      await Promise.all(settlementTasks);
+    },
+  };
+}
+
+describe("onlineChinchiroRoomAdapter", () => {
+  it("attemptKeyのみで抽選要求・確定し、既存ROLL_COMPLETED/ROUND_SETTLED互換とホスト精算を維持する", async () => {
+    const harness = createBridgeHarness({
+      isHost: true,
+      selfParticipantId: P1,
+      rollDice: () => [1, 1, 1],
+    });
+
+    const rolled = await harness.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(rolled).toEqual({
+      attemptKey: `1:${P1}:0`,
+      dice: [1, 1, 1],
+      hand: { kind: "PINZORO", rank: 100, multiplier: 5 },
+    });
+    expect(harness.trackedRoundRef.current?.round.state.phase).toBe("PARENT_TURN");
+    expect(harness.broadcasted).toHaveLength(0);
+
+    const committed = await harness.bridge.commitMyRoll(`1:${P1}:0`);
+    await harness.flushSettlements();
+
+    expect(committed).toBe(true);
+    expect(harness.trackedRoundRef.current?.round.state.phase).toBe("SETTLED");
+    expect(harness.events).toEqual(["親 の出目：[1・1・1]"]);
+    expect(harness.broadcasted).toEqual([
+      {
+        type: "ROLL_COMPLETED",
+        actorParticipantId: P1,
+        roundNo: 1,
+        rollIndex: 0,
+        dice: [1, 1, 1],
+      },
+      {
+        type: "ROUND_SETTLED",
+        roundNo: 1,
+        cycleNo: 1,
+        chipDeltas: { [P1]: 500, [P2]: -500 },
+      },
+    ]);
+    expect(harness.recordOnlineRound).toHaveBeenCalledTimes(1);
+    expect(harness.refreshUntilSettledSynced).toHaveBeenCalledWith(1);
+  });
+
+  it("同一試行の並行抽選・確定と配信の再受信で履歴を重複させず、再入室後は次の投数から続ける", async () => {
+    const rollDice = vi.fn(() => [1, 4, 6] as const);
+    const { bridge, trackedRoundRef, broadcasted } = createBridgeHarness({ rollDice });
+    const key = `1:${P1}:0`;
+    const rolls = await Promise.all([bridge.requestMyRoll(key), bridge.requestMyRoll(key)]);
+    expect(rolls[0]?.dice).toEqual([1, 4, 6]);
+    expect(rolls[1]).toEqual(rolls[0]);
+    expect(rollDice).toHaveBeenCalledTimes(1);
+    expect(await Promise.all([bridge.commitMyRoll(key), bridge.commitMyRoll(key)])).toEqual([
+      true,
+      false,
+    ]);
+    expect(broadcasted).toHaveLength(1);
+    const event = broadcasted[0];
+    if (event?.type !== "ROLL_COMPLETED") throw new Error("出目が未送信");
+    expect(await bridge.applyRemoteRoll(event)).toBe(false);
+    const payload = buildOnlineChinchiroStateSyncPayload(trackedRoundRef.current);
+    if (!payload) throw new Error("同期履歴がありません");
+    expect(payload.rolls).toEqual([{ actorParticipantId: P1, rollIndex: 0, dice: [1, 4, 6] }]);
+    expect(
+      resolveTurnBannerAckSyncAction({
+        trackedRound: trackedRoundRef.current,
+        eventTurnKey: `1:PARENT_TURN:${P1}`,
+        eventParticipantId: P2,
+        selfParticipantId: P1,
+      }),
+    ).toBe("send_state");
+    const resumed = createBridgeHarness({ bannerReady: false, rollDice: () => [4, 5, 6] });
+    expect(resumed.bridge.applyStateSync(payload)).toBe(true);
+    expect(await resumed.bridge.requestMyRoll(key)).toBeNull();
+    const secondKey = `1:${P1}:1`;
+    expect((await resumed.bridge.requestMyRoll(secondKey))?.dice).toEqual([4, 5, 6]);
+    expect(resumed.bridge.applyStateSync(payload)).toBe(false);
+    expect(await resumed.bridge.commitMyRoll(secondKey)).toBe(true);
+    expect(resumed.trackedRoundRef.current?.chinchiroRolls?.map((r) => r.rollIndex)).toEqual([
+      0, 1,
+    ]);
+    expect(resumed.trackedRoundRef.current?.round.state.phase).toBe("CHILD_TURNS");
+  });
+
+  it("先行した子の出目で同期要求し、親の投数を復元して子の全員確認まで待つ", async () => {
+    const h = createBridgeHarness({ selfParticipantId: P2, rollDice: () => [1, 1, 1] });
+    const child = { actorParticipantId: P2, roundNo: 1, rollIndex: 0, dice: [1, 1, 1] as const };
+    const peer = createBridgeHarness();
+    expect(await peer.bridge.applyRemoteRoll(child)).toBe(false);
+    expect(peer.requestStateSync).toHaveBeenCalledWith(1);
+    expect(
+      await peer.bridge.applyRemoteRoll({
+        actorParticipantId: P1,
+        roundNo: 1,
+        rollIndex: 1,
+        dice: [4, 5, 6],
+      }),
+    ).toBe(true);
+    const payload = buildOnlineChinchiroStateSyncPayload(peer.trackedRoundRef.current);
+    if (!payload) throw new Error("同期履歴がありません");
+    expect(payload.rolls[0]?.rollIndex).toBe(1);
+    expect(h.bridge.applyStateSync(payload)).toBe(true);
+    const key = `1:${P2}:0`;
+    const ack = (participantId: string) => {
+      h.turnBannerGateRef.current = recordOnlineTurnBannerAck(h.turnBannerGateRef.current, {
+        participantId,
+        turnKey: `1:CHILD_TURNS:${P2}`,
+        requiredParticipantIds: [P1, P2],
+      });
+    };
+    ack(P2);
+    expect(await h.bridge.requestMyRoll(key)).toBeNull();
+    ack(P1);
+    expect((await h.bridge.requestMyRoll(key))?.dice).toEqual([1, 1, 1]);
+    expect(await h.bridge.commitMyRoll(key)).toBe(true);
+    await h.flushSettlements();
+    expect(h.recordOnlineRound).toHaveBeenCalledTimes(1);
+    expect(h.trackedRoundRef.current?.chinchiroRolls).toHaveLength(2);
+  });
+
+  it("精算済みの同期で保留した抽選を破棄し、重複同期と遅延確定でも精算は一度だけ", async () => {
+    const h = createBridgeHarness({ rollDice: () => [1, 4, 6] });
+    const key = `1:${P1}:0`;
+    expect(await h.bridge.requestMyRoll(key)).not.toBeNull();
+    const payload = {
+      roundNo: 1,
+      parentId: P1,
+      childIds: [P2],
+      rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 1, 1] as const }],
+    };
+    expect(h.bridge.applyStateSync(payload)).toBe(true);
+    expect(h.bridge.applyStateSync(payload)).toBe(false);
+    expect(await h.bridge.commitMyRoll(key)).toBe(false);
+    await h.flushSettlements();
+    expect(h.trackedRoundRef.current?.chinchiroRolls).toEqual(payload.rolls);
+    expect(h.broadcasted.map((e) => e.type)).toEqual(["ROUND_SETTLED"]);
+    expect(h.recordOnlineRound).toHaveBeenCalledTimes(1);
+  });
+
+  it("切断中に次局へ進んだら再取得した親子で同期し、旧局の出目を反映しない", async () => {
+    const h = createBridgeHarness({ isHost: false });
+    const previous = {
+      roundNo: 1,
+      parentId: P1,
+      childIds: [P2],
+      rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 1, 1] as const }],
+    };
+    expect(h.bridge.applyStateSync(previous)).toBe(true);
+    const snapshot = createSnapshot();
+    const lineup = {
+      roundNo: 2,
+      cycleNo: 1,
+      gameType: "chinchiro" as const,
+      parentId: P2,
+      childIds: [P1],
+      baseBet: 100,
+    };
+    h.snapshotRef.current = {
+      ...snapshot,
+      roundCount: 1,
+      session: {
+        ...snapshot.session,
+        settings: { ...snapshot.session.settings, activeRoundLineup: lineup },
+      },
+    };
+    h.trackedRoundRef.current = reconcileTrackedRoundWithSnapshot(h.trackedRoundRef.current, {
+      sessionStatus: "playing",
+      gameType: "chinchiro",
+      roundCount: 1,
+      baseBet: 100,
+      maxRolls: 3,
+      participants: snapshot.participants,
+      lastRound: { parentParticipantId: P1, cycleNo: 1 },
+      persistedLineup: lineup,
+    });
+    expect(h.bridge.applyStateSync(previous)).toBe(false);
+    expect(
+      h.bridge.applyStateSync({
+        ...lineup,
+        rolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [4, 5, 6] }],
+      }),
+    ).toBe(true);
+    expect(resolveActiveChinchiroTurnMeta(h.trackedRoundRef.current).turnKey).toBe(
+      `2:CHILD_TURNS:${P1}`,
+    );
+    expect(await h.bridge.requestMyRoll(`2:${P1}:0`)).toBeNull();
+    expect(h.broadcasted).toEqual([]);
+  });
+
+  it("交代バナー未確認時は抽選要求を拒否する", async () => {
+    const harness = createBridgeHarness({
+      isHost: true,
+      selfParticipantId: P1,
+      bannerReady: false,
+      rollDice: () => [4, 5, 6],
+    });
+
+    expect(await harness.bridge.requestMyRoll(`1:${P1}:0`)).toBeNull();
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`)).toBe(false);
+    expect(harness.broadcasted).toHaveLength(0);
+  });
+
+  it("外部の非同期OnlineChinchiroService実装（将来Goクライアント相当）をそのまま差し替えて画面状態も更新できる", async () => {
+    const nextStateAfterParent = {
+      ...createChinchiroRound({
+        parentId: P1,
+        childIds: [P2],
+        baseBet: 100,
+      }),
+      phase: "CHILD_TURNS" as const,
+      parentHand: { kind: "SHIGORO" as const, rank: 50 as const, multiplier: 2 as const },
+      activeChildIndex: 0,
+      rollsUsed: 0,
+    };
+    const settledStateAfterChild = {
+      ...nextStateAfterParent,
+      phase: "SETTLED" as const,
+      childHands: {
+        [P2]: { kind: "PINZORO" as const, rank: 100 as const, multiplier: 5 as const },
+      },
+      chipDeltas: { [P1]: -500, [P2]: 500 },
+    };
+
+    const mockRemoteService: OnlineChinchiroService = {
+      requestRoll: vi.fn(async (input) => ({
+        accepted: true as const,
+        idempotentReplay: false,
+        resolution: {
+          sessionId: input.sessionId,
+          attempt: {
+            roundNo: input.roundNo,
+            actorParticipantId: input.actorParticipantId,
+            rollIndex: input.rollIndex,
+          },
+          attemptKey: input.attemptKey,
+          dice: [4, 5, 6] as const,
+          hand: { kind: "SHIGORO" as const, rank: 50 as const, multiplier: 2 as const },
+          nextRoundState: nextStateAfterParent,
+          nextTurnPlayerId: P2,
+          settled: false,
+          chipDeltas: {},
+        },
+      })),
+      commitRoll: vi.fn(async () => ({
+        accepted: true as const,
+        resolution: {
+          sessionId: "session-1",
+          attempt: { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
+          attemptKey: `1:${P1}:0`,
+          dice: [4, 5, 6] as const,
+          hand: { kind: "SHIGORO" as const, rank: 50 as const, multiplier: 2 as const },
+          nextRoundState: nextStateAfterParent,
+          nextTurnPlayerId: P2,
+          settled: false,
+          chipDeltas: {},
+        },
+        settlementTriggered: false,
+      })),
+      applyRemoteRoll: vi.fn(async () => ({
+        accepted: true as const,
+        resolution: {
+          sessionId: "session-1",
+          attempt: { roundNo: 1, actorParticipantId: P2, rollIndex: 0 },
+          attemptKey: `1:${P2}:0`,
+          dice: [1, 1, 1] as const,
+          hand: { kind: "PINZORO" as const, rank: 100 as const, multiplier: 5 as const },
+          nextRoundState: settledStateAfterChild,
+          nextTurnPlayerId: null,
+          settled: true,
+          chipDeltas: { [P1]: -500, [P2]: 500 },
+        },
+        settlementTriggered: false,
+      })),
+      resetPending: vi.fn(),
+    };
+
+    const harness = createBridgeHarness({ service: mockRemoteService });
+    const rolled = await harness.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(rolled).toEqual({
+      attemptKey: `1:${P1}:0`,
+      dice: [4, 5, 6],
+      hand: { kind: "SHIGORO", rank: 50, multiplier: 2 },
+    });
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`)).toBe(true);
+    expect(harness.trackedRoundRef.current?.round.state).toEqual(nextStateAfterParent);
+    expect(harness.events).toEqual(["親 の出目：[4・5・6]"]);
+
+    expect(
+      await harness.bridge.applyRemoteRoll({
+        actorParticipantId: P2,
+        roundNo: 1,
+        rollIndex: 0,
+        dice: [1, 1, 1],
+      }),
+    ).toBe(true);
+    expect(harness.trackedRoundRef.current?.round.state).toEqual(settledStateAfterChild);
+    expect(harness.events).toEqual(["親 の出目：[4・5・6]", "子 の出目：[1・1・1]"]);
+    expect(mockRemoteService.requestRoll).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      roundNo: 1,
+      actorParticipantId: P1,
+      rollIndex: 0,
+      attemptKey: `1:${P1}:0`,
+    });
+  });
+
+  it("非同期サービスが例外を投げても安全にエラー表示してnull/falseを返す", async () => {
+    const failingService: OnlineChinchiroService = {
+      requestRoll: vi.fn(async () => {
+        throw new Error("server unavailable");
+      }),
+      commitRoll: vi.fn(async () => {
+        throw new Error("commit timeout");
+      }),
+      applyRemoteRoll: vi.fn(async () => {
+        throw new Error("remote sync failed");
+      }),
+      resetPending: vi.fn(),
+    };
+
+    const harness = createBridgeHarness({ service: failingService });
+    expect(await harness.bridge.requestMyRoll(`1:${P1}:0`)).toBeNull();
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`)).toBe(false);
+    expect(
+      await harness.bridge.applyRemoteRoll({
+        actorParticipantId: P1,
+        roundNo: 1,
+        rollIndex: 0,
+        dice: [1, 1, 1],
+      }),
+    ).toBe(false);
+    expect(harness.errors).toEqual(["server unavailable", "commit timeout", "remote sync failed"]);
+  });
+
+  it("外部serviceの遅延応答が終了・ゲーム切替・次局遷移後に届いてもUI状態を巻き戻さない", async () => {
+    let resolveCommit!: () => void;
+    const staleNextState = {
+      ...createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
+      rollsUsed: 1,
+    };
+    const delayedService: OnlineChinchiroService = {
+      requestRoll: vi.fn(async () => ({
+        accepted: false as const,
+        reason: "NO_ACTIVE_CHINCHIRO" as const,
+      })),
+      commitRoll: vi.fn(
+        () =>
+          new Promise<CommitOnlineChinchiroRollResult>((resolve) => {
+            resolveCommit = () =>
+              resolve({
+                accepted: true as const,
+                resolution: {
+                  sessionId: "session-1",
+                  attempt: { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
+                  attemptKey: `1:${P1}:0`,
+                  dice: [1, 4, 6] as const,
+                  hand: { kind: "MENASHI" as const, rank: 0 as const, multiplier: 1 as const },
+                  nextRoundState: staleNextState,
+                  nextTurnPlayerId: P1,
+                  settled: false,
+                  chipDeltas: {},
+                },
+                settlementTriggered: false,
+              });
+          }),
+      ),
+      applyRemoteRoll: vi.fn(async () => ({
+        accepted: true as const,
+        resolution: {
+          sessionId: "session-1",
+          attempt: { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
+          attemptKey: `1:${P1}:0`,
+          dice: [1, 4, 6] as const,
+          hand: { kind: "MENASHI" as const, rank: 0 as const, multiplier: 1 as const },
+          nextRoundState: staleNextState,
+          nextTurnPlayerId: P1,
+          settled: false,
+          chipDeltas: {},
+        },
+        settlementTriggered: false,
+      })),
+      resetPending: vi.fn(),
+    };
+
+    const harness = createBridgeHarness({ service: delayedService });
+    const pendingCommit = harness.bridge.commitMyRoll(`1:${P1}:0`);
+
+    if (harness.snapshotRef.current) {
+      harness.snapshotRef.current = {
+        ...harness.snapshotRef.current,
+        session: { ...harness.snapshotRef.current.session, status: "finished" },
+      };
+    }
+    harness.trackedRoundRef.current = null;
+
+    resolveCommit();
+    await pendingCommit;
+    expect(harness.trackedRoundRef.current).toBeNull();
+    expect(harness.events).toEqual([]);
+
+    await harness.bridge.applyRemoteRoll({
+      actorParticipantId: P1,
+      roundNo: 1,
+      rollIndex: 0,
+      dice: [1, 4, 6],
+    });
+    expect(harness.trackedRoundRef.current).toBeNull();
+    expect(harness.events).toEqual([]);
+  });
+});

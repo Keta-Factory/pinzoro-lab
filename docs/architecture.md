@@ -38,15 +38,19 @@ src/
 │   ├── session/                 # 全ゲーム共通のセッション型・ルール
 │   └── games/
 │       └── chinchiro/           # 役判定・6x6x6確率・演出Cue生成・状態遷移
+├── application/                 # ユースケース境界・利用側ポート（domainのみ依存可）
+│   └── onlineChinchiro/         # オンラインチンチロの抽選・手番・役判定・精算境界
 ├── infrastructure/              # 外部依存の隔離先（移行時はここだけ差し替える）
 │   ├── auth/                    # AuthPort + 実装（Google先行、ストア公開時にApple追加）
 │   ├── db/                      # Repository Port + Zod検証 + 実装
+│   ├── online/                  # オンライン用ポート実装（Supabase直結 / 将来Goクライアント）
 │   ├── realtime/                # RoomChannel Port + Broadcast/変更通知実装
 │   ├── logger/                  # Logger Port（マルチSink：Sentry + 将来CloudWatch併用）
 │   └── device/                  # Haptics / Sound / 結果カード画像保存
-├── features/                    # 機能単位のUI・画面固有Hooks（domain + infrastructureを接続）
+├── features/                    # 機能単位のUI・画面固有Hooks（domain + application + infrastructureを接続）
 │   ├── auth/
 │   ├── friends/
+│   ├── online/
 │   ├── session/
 │   └── games/
 │       └── chinchiro/
@@ -56,10 +60,17 @@ src/
 
 ### 依存の方向（機械チェック対象）
 
-- `src/domain/**` → 外部ライブラリ・React・Expo・`infrastructure`・`features`・`app` を一切 import しない。
+- `src/domain/**` → 外部ライブラリ・React・Expo・`application`・`infrastructure`・`features`・`app`・`components` を一切 import しない。
+- `src/application/**` → `src/domain/**` のみ import 可。React・Expo・Supabase 等の外部パッケージや `infrastructure` / `features` / `app` / `components` への依存は禁止し、保存・通知・状態反映は利用側定義のポートで注入する。
 - `src/features/**` / `src/app/**` / `src/components/**` → Supabase / Sentry 等の外部SDKを直接 import せず、必ず `src/infrastructure/**` 経由で使う。
 - バレルファイル（`index.ts` での一括 re-export）は作らない（AI並列実装時のコンフリクト防止）。
 - 外部ライブラリは最小限に抑える（状態管理は React 標準で開始）。
+
+### オンラインチンチロのサーバー差し替え境界
+
+- UI（`SlotMachineRenderer` の `rollMode="authoritative"`）は試行ID（`attemptKey`）のみを渡し、返却された確定出目・役で既存のスロット演出（フリーストップ・カットイン・フリーズ等）を再生する。画面側で出目を抽選・送信しない。
+- `src/application/onlineChinchiro/onlineChinchiroContract.ts` が JSON シリアライズ可能な非同期入出力（`OnlineChinchiroRollRequest` / `ExecuteOnlineChinchiroRollResult` 等）と `OnlineChinchiroService` ポートを定義し、現行はアプリ内 TypeScript 実装（`createOnlineChinchiroService`）に `src/infrastructure/online/supabaseOnlineChinchiroPorts.ts` を注入している。
+- 将来 Go バックエンドへ切り替える際は、`OnlineChinchiroService` を実装する Go API クライアントを `src/infrastructure/online/` に追加し、`createOnlineChinchiroRoomBridge` の `service` 注入を差し替えるだけで画面・演出・ドメインを変更せずに移行できる（契約の言語非依存フィクスチャは `src/application/onlineChinchiro/onlineChinchiroContract.fixtures.json`）。
 
 ---
 

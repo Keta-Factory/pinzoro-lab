@@ -14,25 +14,50 @@ module.exports = {
       name: "domain-no-upper-or-infra-layers",
       severity: "error",
       comment:
-        "src/domain は純粋ドメイン層です。infrastructure / features / app / components を import できません。",
+        "src/domain は純粋ドメイン層です。application / infrastructure / features / app / components を import できません。",
       from: {
         path: "^src/domain/",
       },
       to: {
-        path: "^src/(infrastructure|features|app|components)/",
+        path: "^src/(application|infrastructure|features|app|components)/",
       },
     },
     {
       name: "domain-no-external-dependencies",
       severity: "error",
       comment:
-        "src/domain は外部パッケージ（React / Expo / Supabase / Zod 等）へ依存禁止です。純粋 TypeScript で実装してください。",
+        "src/domain は外部パッケージ（React / Expo / Supabase / Zod / Node標準モジュール等）へ依存禁止です。純粋 TypeScript で実装してください。",
       from: {
         path: "^src/domain/",
         pathNot: "\\.test\\.ts$",
       },
       to: {
-        dependencyTypes: ["npm", "npm-dev", "npm-optional", "npm-peer"],
+        dependencyTypes: ["core", "npm", "npm-dev", "npm-optional", "npm-peer"],
+      },
+    },
+    {
+      name: "application-no-ui-or-infra-layers",
+      severity: "error",
+      comment:
+        "src/application はユースケース境界層です。infrastructure / features / app / components を import できず、利用側ポート経由で注入してください。",
+      from: {
+        path: "^src/application/",
+      },
+      to: {
+        path: "^src/(infrastructure|features|app|components)/",
+      },
+    },
+    {
+      name: "application-no-external-dependencies",
+      severity: "error",
+      comment:
+        "src/application は外部パッケージ（React / Expo / Supabase / Node標準モジュール等）へ依存禁止です。純粋 TypeScript と src/domain のみで実装してください。",
+      from: {
+        path: "^src/application/",
+        pathNot: "\\.test\\.ts$",
+      },
+      to: {
+        dependencyTypes: ["core", "npm", "npm-dev", "npm-optional", "npm-peer"],
       },
     },
     {

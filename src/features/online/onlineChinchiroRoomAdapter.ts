@@ -1,0 +1,295 @@
+import type {
+  IncomingOnlineChinchiroRollEvent,
+  OnlineChinchiroDiceRoller,
+  OnlineChinchiroRollResolution,
+  OnlineChinchiroRoomContext,
+  OnlineChinchiroService,
+  TrackedChinchiroRound,
+} from "@/application/onlineChinchiro/onlineChinchiroContract";
+import { createOnlineChinchiroService } from "@/application/onlineChinchiro/onlineChinchiroService";
+import {
+  applyOnlineChinchiroStateSync,
+  type OnlineChinchiroStateSyncPayload,
+  resolveActiveChinchiroTurnMeta,
+  shouldRequestChinchiroSyncOnRejectedRoll,
+} from "@/domain/games/chinchiro/onlineChinchiroSync";
+import type {
+  TrackedActiveRound,
+  VerifiedChinchiroRollRecord,
+} from "@/domain/games/chinchiro/onlineRollSync";
+import {
+  type OnlineTurnBannerGateState,
+  resolveOnlineTurnBannerGateStatus,
+} from "@/domain/games/chinchiro/onlineTurnBannerGate";
+import {
+  getChinchiroTurnPlayerId,
+  parseChinchiroRollAttemptKey,
+} from "@/domain/games/chinchiro/roundState";
+import { resolveOnlinePlanCycleNo } from "@/domain/session/onlineRoundSync";
+import type { AuthoritativeChinchiroRoll } from "@/features/games/chinchiro/renderers/types";
+import { planSnapshotNextRound } from "@/features/online/onlineRoomViewState";
+import type { RoomSnapshot } from "@/infrastructure/db/sessionRepository";
+import {
+  type ChinchiroSettlementRepositoryPort,
+  createRoomChannelChinchiroBroadcastPort,
+  createSupabaseChinchiroSettlementPort,
+} from "@/infrastructure/online/supabaseOnlineChinchiroPorts";
+import type { RoomChannel } from "@/infrastructure/realtime/roomChannel";
+
+export interface OnlineChinchiroRoomBridgeDeps {
+  readonly sessionId: string;
+  readonly isHostRef: { readonly current: boolean };
+  readonly isTransitioningRef: { readonly current: boolean };
+  readonly selfParticipantIdRef: { readonly current: string | undefined };
+  readonly channelRef: { readonly current: RoomChannel | null };
+  readonly snapshotRef: { readonly current: RoomSnapshot | null };
+  readonly trackedRoundRef: { readonly current: TrackedActiveRound | null };
+  readonly turnBannerGateRef: { readonly current: OnlineTurnBannerGateState };
+  readonly updateTrackedRound: (nextRound: TrackedActiveRound | null) => void;
+  readonly setLastEventText: (text: string) => void;
+  readonly setError: (message: string | null) => void;
+  readonly repository: ChinchiroSettlementRepositoryPort;
+  readonly runSerializedSettlement: (roundNo: number, task: () => Promise<void>) => Promise<void>;
+  readonly refreshUntilSettledSynced: (targetRoundNo: number) => Promise<RoomSnapshot | null>;
+  readonly requestStateSync: (roundNo: number) => void;
+  readonly rollDice?: OnlineChinchiroDiceRoller;
+  readonly service?: OnlineChinchiroService;
+}
+
+export interface OnlineChinchiroRoomBridge {
+  readonly service: OnlineChinchiroService;
+  requestMyRoll(attemptKey: string): Promise<AuthoritativeChinchiroRoll | null>;
+  commitMyRoll(attemptKey: string): Promise<boolean>;
+  applyRemoteRoll(event: IncomingOnlineChinchiroRollEvent): Promise<boolean>;
+  applyStateSync(payload: OnlineChinchiroStateSyncPayload): boolean;
+  resetPending(): void;
+}
+
+function toParticipantNamesMap(snapshot: RoomSnapshot | null): Readonly<Record<string, string>> {
+  if (!snapshot) return {};
+  const map: Record<string, string> = {};
+  for (const participant of snapshot.participants) {
+    map[participant.id] = participant.displayName;
+  }
+  return map;
+}
+
+function toTrackedChinchiroRound(tracked: TrackedActiveRound | null): TrackedChinchiroRound | null {
+  if (tracked?.round.gameType !== "chinchiro") return null;
+  return {
+    roundNo: tracked.roundNo,
+    ...(tracked.cycleNo !== undefined ? { cycleNo: tracked.cycleNo } : {}),
+    state: tracked.round.state,
+  };
+}
+
+function canApplyExternalResolution(
+  snapshot: RoomSnapshot | null,
+  tracked: TrackedActiveRound | null,
+  resolution: OnlineChinchiroRollResolution,
+): boolean {
+  if (
+    snapshot?.session.status !== "playing" ||
+    snapshot.session.settings.gameType !== "chinchiro" ||
+    tracked?.round.gameType !== "chinchiro"
+  ) {
+    return false;
+  }
+  if (tracked.roundNo !== resolution.attempt.roundNo) return false;
+  const { state } = tracked.round;
+  if (state.phase === "SETTLED") return false;
+  if (getChinchiroTurnPlayerId(state) !== resolution.attempt.actorParticipantId) return false;
+  return (
+    resolution.attempt.rollIndex >= state.rollsUsed && resolution.attempt.rollIndex < state.maxRolls
+  );
+}
+
+export function createOnlineChinchiroRoomBridge(
+  deps: OnlineChinchiroRoomBridgeDeps,
+): OnlineChinchiroRoomBridge {
+  const appendRoll = ({
+    actorParticipantId,
+    rollIndex,
+    dice,
+  }: VerifiedChinchiroRollRecord): readonly VerifiedChinchiroRollRecord[] => [
+    ...(deps.trackedRoundRef.current?.chinchiroRolls ?? []),
+    { actorParticipantId, rollIndex, dice: [dice[0], dice[1], dice[2]] },
+  ];
+
+  const applyResolutionToUi = (resolution: OnlineChinchiroRollResolution) => {
+    const snap = deps.snapshotRef.current;
+    const prevTracked = deps.trackedRoundRef.current;
+    if (!canApplyExternalResolution(snap, prevTracked, resolution)) return;
+    const cycleNo = prevTracked?.cycleNo;
+    deps.updateTrackedRound({
+      roundNo: resolution.attempt.roundNo,
+      ...(cycleNo !== undefined ? { cycleNo } : {}),
+      round: { gameType: "chinchiro", state: resolution.nextRoundState },
+      chinchiroRolls: appendRoll({ ...resolution.attempt, dice: resolution.dice }),
+    });
+    const actor = snap?.participants.find(
+      (participant) => participant.id === resolution.attempt.actorParticipantId,
+    );
+    deps.setLastEventText(
+      `${actor?.displayName ?? "プレイヤー"} の出目：[${resolution.dice.join("・")}]`,
+    );
+  };
+
+  const readState = (): OnlineChinchiroRoomContext => {
+    const snap = deps.snapshotRef.current;
+    const tracked = deps.trackedRoundRef.current;
+    const turnMeta = resolveActiveChinchiroTurnMeta(tracked);
+    const gateStatus = resolveOnlineTurnBannerGateStatus(deps.turnBannerGateRef.current, {
+      turnKey: turnMeta.turnKey,
+      requiredParticipantIds: turnMeta.requiredParticipantIds,
+      selfParticipantId: deps.selfParticipantIdRef.current,
+      rollsUsed: turnMeta.rollsUsed,
+    });
+    const resolvedCycleNo =
+      tracked?.cycleNo ??
+      (snap
+        ? resolveOnlinePlanCycleNo(planSnapshotNextRound(snap), snap.lastRound?.cycleNo ?? 1)
+        : 1);
+
+    return {
+      sessionId: deps.sessionId,
+      sessionStatus: snap?.session.status ?? "waiting",
+      currentGameType: snap?.session.settings.gameType ?? "chinchiro",
+      roundCount: snap?.roundCount ?? 0,
+      resolvedCycleNo,
+      isHost: deps.isHostRef.current,
+      isTransitioning: deps.isTransitioningRef.current,
+      isTurnBannerReady: gateStatus.isReady,
+      activeRound: toTrackedChinchiroRound(tracked),
+      participantNames: toParticipantNamesMap(snap),
+    };
+  };
+
+  const usesExternalService = deps.service !== undefined;
+  const service =
+    deps.service ??
+    createOnlineChinchiroService({
+      statePort: {
+        readState,
+        applyRoundState(nextRound, eventSummary) {
+          deps.updateTrackedRound({
+            roundNo: nextRound.roundNo,
+            ...(nextRound.cycleNo !== undefined ? { cycleNo: nextRound.cycleNo } : {}),
+            round: { gameType: "chinchiro", state: nextRound.state },
+            chinchiroRolls: appendRoll(eventSummary),
+          });
+          deps.setLastEventText(
+            `${eventSummary.actorDisplayName} の出目：[${eventSummary.dice.join("・")}]`,
+          );
+        },
+      },
+      broadcastPort: createRoomChannelChinchiroBroadcastPort(() => deps.channelRef.current),
+      settlementPort: createSupabaseChinchiroSettlementPort({
+        repository: deps.repository,
+        runSerializedSettlement: deps.runSerializedSettlement,
+        refreshAfterSettlement: async (targetRoundNo) => {
+          await deps.refreshUntilSettledSynced(targetRoundNo);
+        },
+      }),
+      errorPort: {
+        onBroadcastError(message) {
+          deps.setError(message);
+        },
+        onSettlementError(message) {
+          deps.setError(message);
+        },
+      },
+      rollDice: deps.rollDice,
+    });
+
+  return {
+    service,
+    async requestMyRoll(attemptKey) {
+      const selfId = deps.selfParticipantIdRef.current;
+      if (!selfId) return null;
+      const parsed = parseChinchiroRollAttemptKey(attemptKey);
+      if (!parsed) return null;
+      try {
+        const result = await service.requestRoll({
+          sessionId: deps.sessionId,
+          roundNo: parsed.roundNo,
+          actorParticipantId: selfId,
+          rollIndex: parsed.rollIndex,
+          attemptKey,
+        });
+        if (!result.accepted) return null;
+        return {
+          attemptKey: result.resolution.attemptKey,
+          dice: result.resolution.dice,
+          hand: result.resolution.hand,
+        };
+      } catch (err: unknown) {
+        deps.setError(err instanceof Error ? err.message : "抽選リクエストに失敗しました");
+        return null;
+      }
+    },
+    async commitMyRoll(attemptKey) {
+      const selfId = deps.selfParticipantIdRef.current;
+      if (!selfId) return false;
+      try {
+        const result = await service.commitRoll({
+          sessionId: deps.sessionId,
+          actorParticipantId: selfId,
+          attemptKey,
+        });
+        if (result.accepted && usesExternalService) {
+          applyResolutionToUi(result.resolution);
+        }
+        return result.accepted;
+      } catch (err: unknown) {
+        deps.setError(err instanceof Error ? err.message : "出目の確定に失敗しました");
+        return false;
+      }
+    },
+    async applyRemoteRoll(event) {
+      try {
+        const result = await service.applyRemoteRoll(event);
+        const current = deps.trackedRoundRef.current;
+        if (
+          !result.accepted &&
+          current?.round.gameType === "chinchiro" &&
+          shouldRequestChinchiroSyncOnRejectedRoll({
+            rejectReason: result.reason,
+            attemptRoundNo: event.roundNo,
+            currentRoundNo: current.roundNo,
+            actorParticipantId: event.actorParticipantId,
+            selfParticipantId: deps.selfParticipantIdRef.current,
+          })
+        ) {
+          deps.requestStateSync(current.roundNo);
+        }
+        if (result.accepted && usesExternalService) {
+          applyResolutionToUi(result.resolution);
+        }
+        return result.accepted;
+      } catch (err: unknown) {
+        deps.setError(err instanceof Error ? err.message : "リモート出目の反映に失敗しました");
+        return false;
+      }
+    },
+    applyStateSync(payload) {
+      const snapshot = deps.snapshotRef.current;
+      if (
+        snapshot?.session.status !== "playing" ||
+        snapshot.session.settings.gameType !== "chinchiro" ||
+        snapshot.roundCount >= payload.roundNo
+      ) {
+        return false;
+      }
+      const synced = applyOnlineChinchiroStateSync(deps.trackedRoundRef.current, payload);
+      if (!synced) return false;
+      service.resetPending();
+      deps.updateTrackedRound(synced);
+      service.settleCurrentRound?.();
+      return true;
+    },
+    resetPending() {
+      service.resetPending();
+    },
+  };
+}

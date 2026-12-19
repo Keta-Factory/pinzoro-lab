@@ -12,6 +12,7 @@ export interface SlotAttemptLifecycleInput {
   readonly spinState: SlotSpinState;
   readonly isResultCommitted: boolean;
   readonly isFreezeLocked: boolean;
+  readonly isCommittingRoll?: boolean;
 }
 
 export interface FreezeResumePlan {
@@ -30,6 +31,18 @@ export function hasUncommittedSlotSpin(
   return spinState.phase === "spinning" || (spinState.phase === "completed" && !isResultCommitted);
 }
 
+function resolveDisabledSlotAction(input: SlotAttemptLifecycleInput): SlotAttemptLifecycleAction {
+  const { rollAttemptKey, inFlightAttemptKey, spinState, isResultCommitted, isFreezeLocked } =
+    input;
+  if (!hasUncommittedSlotSpin(spinState, isResultCommitted)) {
+    return "keep";
+  }
+  if (inFlightAttemptKey !== null && rollAttemptKey === inFlightAttemptKey) {
+    return spinState.freeze.triggered || isFreezeLocked ? "suspend_freeze" : "keep";
+  }
+  return "reset";
+}
+
 export function resolveSlotAttemptLifecycleAction(
   input: SlotAttemptLifecycleInput,
 ): SlotAttemptLifecycleAction {
@@ -38,22 +51,20 @@ export function resolveSlotAttemptLifecycleAction(
     rollAttemptKey,
     inFlightAttemptKey,
     spinState,
-    isResultCommitted,
     isFreezeLocked,
+    isCommittingRoll = false,
   } = input;
+
+  if (isCommittingRoll && spinState.phase === "completed") {
+    return "keep";
+  }
 
   if (inFlightAttemptKey !== null && rollAttemptKey !== inFlightAttemptKey) {
     return "reset";
   }
 
   if (disabled) {
-    if (!hasUncommittedSlotSpin(spinState, isResultCommitted)) {
-      return "keep";
-    }
-    if (inFlightAttemptKey !== null && rollAttemptKey === inFlightAttemptKey) {
-      return spinState.freeze.triggered || isFreezeLocked ? "suspend_freeze" : "keep";
-    }
-    return "reset";
+    return resolveDisabledSlotAction(input);
   }
 
   if (spinState.phase === "spinning" && spinState.freeze.triggered && !isFreezeLocked) {
@@ -90,4 +101,29 @@ export function shouldUnlockAbortedVitaReel(
 ): boolean {
   if (!disabled && !isFreezeLocked && !spinState.freeze.triggered) return false;
   return spinState.phase === "spinning" && spinState.stoppedReels[reelIndex] === null;
+}
+
+export interface AuthoritativeRollGuardInput {
+  readonly isMounted: boolean;
+  readonly isLatestRequest: boolean;
+  readonly disabled: boolean;
+  readonly isFreezeLocked: boolean;
+  readonly isTurnBannerLocked: boolean;
+  readonly spinPhase: SlotSpinState["phase"];
+  readonly expectedAttemptKey: string;
+  readonly currentAttemptKey: string | undefined;
+  readonly responseAttemptKey: string | null;
+}
+
+export function shouldAcceptAuthoritativeRollResult(input: AuthoritativeRollGuardInput): boolean {
+  return (
+    input.isMounted &&
+    input.isLatestRequest &&
+    !input.disabled &&
+    !input.isFreezeLocked &&
+    !input.isTurnBannerLocked &&
+    input.spinPhase !== "spinning" &&
+    input.currentAttemptKey === input.expectedAttemptKey &&
+    input.responseAttemptKey === input.expectedAttemptKey
+  );
 }

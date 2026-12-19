@@ -44,9 +44,9 @@ export interface OnlineChinchiroTurnSyncController {
   readonly syncTurnBannerGateForRound: (nextRound: TrackedActiveRound | null) => void;
   readonly applyTurnBannerAck: (turnKey: string, participantId: string, isReply?: boolean) => void;
   readonly acknowledgeTurnBanner: (turnKey: string) => void;
-  readonly requestChinchiroStateSync: (roundNo: number) => void;
+  readonly requestChinchiroStateSync: (roundNo: number, reason?: "subscribed") => void;
   readonly handleChinchiroSyncRequest: (roundNo: number, requesterParticipantId: string) => void;
-  readonly isTurnBannerReadyNow: (participantId: string) => boolean;
+  readonly turnBannerGateRef: { readonly current: OnlineTurnBannerGateState };
 }
 
 export function useOnlineChinchiroTurnSync({
@@ -132,12 +132,17 @@ export function useOnlineChinchiroTurnSync({
   );
 
   const requestChinchiroStateSync = useCallback(
-    (roundNo: number) => {
+    (roundNo: number, reason?: "subscribed") => {
       const selfId = resolveSelfParticipantId();
       if (!selfId) return;
       const nowMs = Date.now();
       const last = lastSyncRequestRef.current;
-      if (last && last.roundNo === roundNo && nowMs - last.atMs < TURN_BANNER_ACK_RETRY_MS) {
+      if (
+        reason !== "subscribed" &&
+        last &&
+        last.roundNo === roundNo &&
+        nowMs - last.atMs < TURN_BANNER_ACK_RETRY_MS
+      ) {
         return;
       }
       lastSyncRequestRef.current = { roundNo, atMs: nowMs };
@@ -357,19 +362,6 @@ export function useOnlineChinchiroTurnSync({
     turnBannerGateStatus.turnKey,
   ]);
 
-  const isTurnBannerReadyNow = useCallback(
-    (participantId: string): boolean => {
-      const currentTurnMeta = resolveActiveChinchiroTurnMeta(trackedRoundRef.current);
-      return resolveOnlineTurnBannerGateStatus(turnBannerGateRef.current, {
-        turnKey: currentTurnMeta.turnKey,
-        requiredParticipantIds: currentTurnMeta.requiredParticipantIds,
-        selfParticipantId: participantId,
-        rollsUsed: currentTurnMeta.rollsUsed,
-      }).isReady;
-    },
-    [trackedRoundRef],
-  );
-
   return {
     turnBannerGateStatus,
     syncTurnBannerGateForRound,
@@ -377,6 +369,6 @@ export function useOnlineChinchiroTurnSync({
     acknowledgeTurnBanner,
     requestChinchiroStateSync,
     handleChinchiroSyncRequest,
-    isTurnBannerReadyNow,
+    turnBannerGateRef,
   };
 }

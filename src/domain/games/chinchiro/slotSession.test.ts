@@ -440,4 +440,60 @@ describe("slotSession vita integration, settings consistency, and round settleme
 
     expect(CUTIN_DEFINITIONS.red.repertoire).toHaveLength(4);
   });
+
+  it("predeterminedDice指定時は全停止順で出目・役・フリーズ演出が一致しビタ押しは無効固定になる", () => {
+    const orders: readonly (readonly [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2])[] = [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ];
+
+    for (const order of orders) {
+      const start = transitionSlotSpin(
+        createInitialSlotSpinState(),
+        { type: "SPIN_START", predeterminedDice: [4, 5, 6] },
+        { allowVita: true, vitaTriggerRate: 1 },
+        () => 0.01,
+      );
+      let state = start.state;
+      expect(state.internalDice).toEqual([4, 5, 6]);
+      expect(state.presentationPlan?.vitaPlanned).toBe(false);
+      for (const reelIndex of order) {
+        state = transitionSlotSpin(
+          state,
+          { type: "REEL_STOP", reelIndex, observedFace: 1 },
+          { allowVita: true, vitaTriggerRate: 1 },
+        ).state;
+      }
+      expect(state.phase).toBe("completed");
+      expect(state.vita.active).toBe(false);
+      expect(state.finalDice).toEqual([4, 5, 6]);
+      expect(state.finalHand).toEqual(evaluateHand([4, 5, 6]));
+    }
+
+    const seq = [0.01, 0.1, 0.1, 0.5];
+    let idx = 0;
+    const freezeStart = transitionSlotSpin(
+      createInitialSlotSpinState(),
+      { type: "SPIN_START", predeterminedDice: [1, 1, 1] },
+      { allowVita: false, vitaTriggerRate: 0 },
+      () => seq[idx++] ?? 0.99,
+    );
+    expect(freezeStart.state.freeze.triggered).toBe(true);
+    expect(freezeStart.state.internalDice).toEqual([1, 1, 1]);
+    let frozenState = freezeStart.state;
+    for (const reelIndex of [0, 1, 2] as const) {
+      frozenState = transitionSlotSpin(
+        frozenState,
+        { type: "REEL_STOP", reelIndex },
+        { allowVita: false, vitaTriggerRate: 0 },
+      ).state;
+    }
+    expect(frozenState.phase).toBe("completed");
+    expect(frozenState.finalDice).toEqual([1, 1, 1]);
+    expect(frozenState.finalHand).toEqual(evaluateHand([1, 1, 1]));
+  });
 });

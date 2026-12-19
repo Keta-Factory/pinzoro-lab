@@ -12,6 +12,7 @@ import {
   resolveFreezeResumeStopDelaysMs,
   resolveRemainingFreezeReels,
   resolveSlotAttemptLifecycleAction,
+  shouldAcceptAuthoritativeRollResult,
   shouldUnlockAbortedVitaReel,
 } from "@/features/games/chinchiro/renderers/slot/slotAttemptLifecycle";
 
@@ -308,5 +309,93 @@ describe("slotAttemptLifecycle", () => {
         isFreezeLocked: true,
       }),
     ).toBe("keep");
+  });
+
+  it("shouldAcceptAuthoritativeRollResultは最新の有効試行のみ受け入れ古い応答・不一致・ロック中を拒否する", () => {
+    const validInput = {
+      isMounted: true,
+      isLatestRequest: true,
+      disabled: false,
+      isFreezeLocked: false,
+      isTurnBannerLocked: false,
+      spinPhase: "idle" as const,
+      expectedAttemptKey: "1:p1:0",
+      currentAttemptKey: "1:p1:0",
+      responseAttemptKey: "1:p1:0",
+    };
+
+    expect(shouldAcceptAuthoritativeRollResult(validInput)).toBe(true);
+    expect(shouldAcceptAuthoritativeRollResult({ ...validInput, spinPhase: "completed" })).toBe(
+      true,
+    );
+    expect(shouldAcceptAuthoritativeRollResult({ ...validInput, isMounted: false })).toBe(false);
+    expect(shouldAcceptAuthoritativeRollResult({ ...validInput, isLatestRequest: false })).toBe(
+      false,
+    );
+    expect(shouldAcceptAuthoritativeRollResult({ ...validInput, disabled: true })).toBe(false);
+    expect(shouldAcceptAuthoritativeRollResult({ ...validInput, isFreezeLocked: true })).toBe(
+      false,
+    );
+    expect(shouldAcceptAuthoritativeRollResult({ ...validInput, isTurnBannerLocked: true })).toBe(
+      false,
+    );
+    expect(shouldAcceptAuthoritativeRollResult({ ...validInput, spinPhase: "spinning" })).toBe(
+      false,
+    );
+    expect(
+      shouldAcceptAuthoritativeRollResult({ ...validInput, currentAttemptKey: "1:p1:1" }),
+    ).toBe(false);
+    expect(
+      shouldAcceptAuthoritativeRollResult({ ...validInput, responseAttemptKey: "1:p2:0" }),
+    ).toBe(false);
+    expect(shouldAcceptAuthoritativeRollResult({ ...validInput, responseAttemptKey: null })).toBe(
+      false,
+    );
+  });
+
+  it("非同期commitRoll進行中の完了状態ではrollAttemptKey変化や一時disabledでもreset/suspend_freezeせずkeepを返す", () => {
+    const config: SlotSpinConfig = { allowVita: false };
+    let completed = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01, 0.1, 0.1, 0.5], config);
+    for (const reelIndex of [0, 1, 2] as const) {
+      completed = transitionSlotSpin(completed, { type: "REEL_STOP", reelIndex }, config).state;
+    }
+    expect(completed.phase).toBe("completed");
+    expect(completed.freeze.triggered).toBe(true);
+
+    expect(
+      resolveSlotAttemptLifecycleAction({
+        disabled: true,
+        rollAttemptKey: "1:p2:0",
+        inFlightAttemptKey: "1:p1:0",
+        spinState: completed,
+        isResultCommitted: false,
+        isFreezeLocked: true,
+        isCommittingRoll: true,
+      }),
+    ).toBe("keep");
+
+    expect(
+      resolveSlotAttemptLifecycleAction({
+        disabled: true,
+        rollAttemptKey: "1:p1:0",
+        inFlightAttemptKey: "1:p1:0",
+        spinState: completed,
+        isResultCommitted: false,
+        isFreezeLocked: true,
+        isCommittingRoll: true,
+      }),
+    ).toBe("keep");
+
+    expect(
+      resolveSlotAttemptLifecycleAction({
+        disabled: true,
+        rollAttemptKey: "1:p2:0",
+        inFlightAttemptKey: "1:p1:0",
+        spinState: completed,
+        isResultCommitted: false,
+        isFreezeLocked: true,
+        isCommittingRoll: false,
+      }),
+    ).toBe("reset");
   });
 });

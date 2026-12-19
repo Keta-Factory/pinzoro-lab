@@ -1,0 +1,1172 @@
+{
+  "schemaVersion": 1,
+  "description": "Language-agnostic contract fixtures for online Chinchiro roll execution, turn progression, hand evaluation, and settlement.",
+  "rollCases": [
+    {
+      "name": "parent_pinzoro_settles_immediately",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [1, 1, 1],
+      "expected": {
+        "accepted": true,
+        "idempotentReplay": false,
+        "resolution": {
+          "sessionId": "session-1",
+          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 0 },
+          "attemptKey": "1:p1:0",
+          "dice": [1, 1, 1],
+          "hand": { "kind": "PINZORO", "rank": 100, "multiplier": 5 },
+          "nextRoundState": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "SETTLED",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "PINZORO", "rank": 100, "multiplier": 5 },
+            "childHands": {},
+            "chipDeltas": { "p1": 1000, "p2": -500, "p3": -500 }
+          },
+          "nextTurnPlayerId": null,
+          "settled": true,
+          "chipDeltas": { "p1": 1000, "p2": -500, "p3": -500 }
+        }
+      }
+    },
+    {
+      "name": "parent_hifumi_settles_immediately_as_loss",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [3, 1, 2],
+      "expected": {
+        "accepted": true,
+        "idempotentReplay": false,
+        "resolution": {
+          "sessionId": "session-1",
+          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 0 },
+          "attemptKey": "1:p1:0",
+          "dice": [3, 1, 2],
+          "hand": { "kind": "HIFUMI", "rank": -10, "multiplier": 2 },
+          "nextRoundState": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "SETTLED",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "HIFUMI", "rank": -10, "multiplier": 2 },
+            "childHands": {},
+            "chipDeltas": { "p1": -400, "p2": 200, "p3": 200 }
+          },
+          "nextTurnPlayerId": null,
+          "settled": true,
+          "chipDeltas": { "p1": -400, "p2": 200, "p3": 200 }
+        }
+      }
+    },
+    {
+      "name": "parent_menashi_retries_within_max_rolls",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [1, 4, 6],
+      "expected": {
+        "accepted": true,
+        "idempotentReplay": false,
+        "resolution": {
+          "sessionId": "session-1",
+          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 0 },
+          "attemptKey": "1:p1:0",
+          "dice": [1, 4, 6],
+          "hand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+          "nextRoundState": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 1,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          },
+          "nextTurnPlayerId": "p1",
+          "settled": false,
+          "chipDeltas": {}
+        }
+      }
+    },
+    {
+      "name": "parent_menashi_on_final_roll_settles_as_loss",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 2,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 2,
+        "attemptKey": "1:p1:2"
+      },
+      "drawnDice": [2, 4, 6],
+      "expected": {
+        "accepted": true,
+        "idempotentReplay": false,
+        "resolution": {
+          "sessionId": "session-1",
+          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 2 },
+          "attemptKey": "1:p1:2",
+          "dice": [2, 4, 6],
+          "hand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+          "nextRoundState": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "SETTLED",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+            "childHands": {},
+            "chipDeltas": { "p1": -200, "p2": 100, "p3": 100 }
+          },
+          "nextTurnPlayerId": null,
+          "settled": true,
+          "chipDeltas": { "p1": -200, "p2": 100, "p3": 100 }
+        }
+      }
+    },
+    {
+      "name": "parent_point_advances_to_first_child",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [2, 2, 4],
+      "expected": {
+        "accepted": true,
+        "idempotentReplay": false,
+        "resolution": {
+          "sessionId": "session-1",
+          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 0 },
+          "attemptKey": "1:p1:0",
+          "dice": [2, 2, 4],
+          "hand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+          "nextRoundState": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "CHILD_TURNS",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+            "childHands": {},
+            "chipDeltas": {}
+          },
+          "nextTurnPlayerId": "p2",
+          "settled": false,
+          "chipDeltas": {}
+        }
+      }
+    },
+    {
+      "name": "final_child_arashi_settles_all_matchups",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 1,
+        "resolvedCycleNo": 1,
+        "isHost": false,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 2,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "CHILD_TURNS",
+            "activeChildIndex": 1,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+            "childHands": {
+              "p2": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 }
+            },
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 2,
+        "actorParticipantId": "p3",
+        "rollIndex": 0,
+        "attemptKey": "2:p3:0"
+      },
+      "drawnDice": [5, 5, 5],
+      "expected": {
+        "accepted": true,
+        "idempotentReplay": false,
+        "resolution": {
+          "sessionId": "session-1",
+          "attempt": { "roundNo": 2, "actorParticipantId": "p3", "rollIndex": 0 },
+          "attemptKey": "2:p3:0",
+          "dice": [5, 5, 5],
+          "hand": { "kind": "ARASHI", "value": 5, "rank": 75, "multiplier": 3 },
+          "nextRoundState": {
+            "parentId": "p1",
+            "childIds": ["p2", "p3"],
+            "baseBet": 100,
+            "childBets": { "p2": 100, "p3": 100 },
+            "maxRolls": 3,
+            "phase": "SETTLED",
+            "activeChildIndex": 1,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+            "childHands": {
+              "p2": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+              "p3": { "kind": "ARASHI", "value": 5, "rank": 75, "multiplier": 3 }
+            },
+            "chipDeltas": { "p1": -300, "p2": 0, "p3": 300 }
+          },
+          "nextTurnPlayerId": null,
+          "settled": true,
+          "chipDeltas": { "p1": -300, "p2": 0, "p3": 300 }
+        }
+      }
+    },
+    {
+      "name": "reject_stale_round_mismatch",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 1,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 2,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [1, 1, 1],
+      "expected": {
+        "accepted": false,
+        "reason": "ROUND_MISMATCH"
+      }
+    },
+    {
+      "name": "reject_wrong_turn_actor",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": false,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p2",
+        "rollIndex": 0,
+        "attemptKey": "1:p2:0"
+      },
+      "drawnDice": [4, 5, 6],
+      "expected": {
+        "accepted": false,
+        "reason": "TURN_MISMATCH"
+      }
+    },
+    {
+      "name": "reject_stale_roll_index",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 1,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [4, 5, 6],
+      "expected": {
+        "accepted": false,
+        "reason": "ATTEMPT_MISMATCH"
+      }
+    },
+    {
+      "name": "reject_turn_banner_not_ready",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": false,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [1, 1, 1],
+      "expected": {
+        "accepted": false,
+        "reason": "TURN_BANNER_NOT_READY"
+      }
+    },
+    {
+      "name": "reject_already_settled_round",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "SETTLED",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "PINZORO", "rank": 100, "multiplier": 5 },
+            "childHands": {},
+            "chipDeltas": { "p1": 500, "p2": -500 }
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [1, 1, 1],
+      "expected": {
+        "accepted": false,
+        "reason": "ROUND_SETTLED"
+      }
+    },
+    {
+      "name": "reject_transitioning_session",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": true,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [1, 1, 1],
+      "expected": {
+        "accepted": false,
+        "reason": "TRANSITIONING"
+      }
+    },
+    {
+      "name": "reject_invalid_attempt_key",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "broken"
+      },
+      "drawnDice": [1, 1, 1],
+      "expected": {
+        "accepted": false,
+        "reason": "INVALID_ATTEMPT_KEY"
+      }
+    },
+    {
+      "name": "reject_actor_mismatch_with_attempt_key",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p2:0"
+      },
+      "drawnDice": [1, 1, 1],
+      "expected": {
+        "accepted": false,
+        "reason": "ACTOR_MISMATCH"
+      }
+    },
+    {
+      "name": "reject_no_active_chinchiro_when_round_missing",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": null,
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [1, 1, 1],
+      "expected": {
+        "accepted": false,
+        "reason": "NO_ACTIVE_CHINCHIRO"
+      }
+    },
+    {
+      "name": "child_menashi_retries_within_max_rolls",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": false,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 200 },
+            "maxRolls": 3,
+            "phase": "CHILD_TURNS",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p2",
+        "rollIndex": 0,
+        "attemptKey": "1:p2:0"
+      },
+      "drawnDice": [1, 4, 6],
+      "expected": {
+        "accepted": true,
+        "idempotentReplay": false,
+        "resolution": {
+          "sessionId": "session-1",
+          "attempt": { "roundNo": 1, "actorParticipantId": "p2", "rollIndex": 0 },
+          "attemptKey": "1:p2:0",
+          "dice": [1, 4, 6],
+          "hand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+          "nextRoundState": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 200 },
+            "maxRolls": 3,
+            "phase": "CHILD_TURNS",
+            "activeChildIndex": 0,
+            "rollsUsed": 1,
+            "parentHand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+            "childHands": {},
+            "chipDeltas": {}
+          },
+          "nextTurnPlayerId": "p2",
+          "settled": false,
+          "chipDeltas": {}
+        }
+      }
+    },
+    {
+      "name": "child_custom_bet_final_menashi_settles_loss",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 250 },
+            "maxRolls": 3,
+            "phase": "CHILD_TURNS",
+            "activeChildIndex": 0,
+            "rollsUsed": 2,
+            "parentHand": { "kind": "SHIGORO", "rank": 50, "multiplier": 2 },
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p2",
+        "rollIndex": 2,
+        "attemptKey": "1:p2:2"
+      },
+      "drawnDice": [1, 3, 5],
+      "expected": {
+        "accepted": true,
+        "idempotentReplay": false,
+        "resolution": {
+          "sessionId": "session-1",
+          "attempt": { "roundNo": 1, "actorParticipantId": "p2", "rollIndex": 2 },
+          "attemptKey": "1:p2:2",
+          "dice": [1, 3, 5],
+          "hand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+          "nextRoundState": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 250 },
+            "maxRolls": 3,
+            "phase": "SETTLED",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "SHIGORO", "rank": 50, "multiplier": 2 },
+            "childHands": {
+              "p2": { "kind": "MENASHI", "rank": 0, "multiplier": 1 }
+            },
+            "chipDeltas": { "p1": 500, "p2": -500 }
+          },
+          "nextTurnPlayerId": null,
+          "settled": true,
+          "chipDeltas": { "p1": 500, "p2": -500 }
+        }
+      }
+    }
+  ],
+  "remoteEventCases": [
+    {
+      "name": "legacy_roll_completed_without_round_and_roll_index",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "event": {
+        "actorParticipantId": "p1",
+        "dice": [4, 5, 6]
+      },
+      "expected": {
+        "accepted": true,
+        "resolution": {
+          "sessionId": "session-1",
+          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 0 },
+          "attemptKey": "1:p1:0",
+          "dice": [4, 5, 6],
+          "hand": { "kind": "SHIGORO", "rank": 50, "multiplier": 2 },
+          "nextRoundState": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "CHILD_TURNS",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "SHIGORO", "rank": 50, "multiplier": 2 },
+            "childHands": {},
+            "chipDeltas": {}
+          },
+          "nextTurnPlayerId": "p2",
+          "settled": false,
+          "chipDeltas": {}
+        },
+        "settlementTriggered": false
+      }
+    },
+    {
+      "name": "explicit_remote_fast_forward_roll_index_settles_on_host",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 2,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 2,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "event": {
+        "actorParticipantId": "p1",
+        "roundNo": 1,
+        "rollIndex": 2,
+        "dice": [1, 4, 6]
+      },
+      "expected": {
+        "accepted": true,
+        "resolution": {
+          "sessionId": "session-1",
+          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 2 },
+          "attemptKey": "1:p1:2",
+          "dice": [1, 4, 6],
+          "hand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+          "nextRoundState": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "SETTLED",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+            "childHands": {},
+            "chipDeltas": { "p1": -100, "p2": 100 }
+          },
+          "nextTurnPlayerId": null,
+          "settled": true,
+          "chipDeltas": { "p1": -100, "p2": 100 }
+        },
+        "settlementTriggered": true
+      }
+    },
+    {
+      "name": "reject_stale_remote_round_mismatch",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 1,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 2,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "event": {
+        "actorParticipantId": "p1",
+        "roundNo": 1,
+        "rollIndex": 0,
+        "dice": [1, 1, 1]
+      },
+      "expected": {
+        "accepted": false,
+        "reason": "ROUND_MISMATCH"
+      }
+    }
+  ],
+  "commitCases": [
+    {
+      "name": "host_commit_settles_and_emits_settlement_record",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 2,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [1, 1, 1],
+      "expectedSettlementTriggered": true,
+      "expectedSettlementRecord": {
+        "sessionId": "session-1",
+        "gameType": "chinchiro",
+        "cycleNo": 2,
+        "roundNo": 1,
+        "parentParticipantId": "p1",
+        "chipDeltas": { "p1": 500, "p2": -500 }
+      }
+    },
+    {
+      "name": "non_host_commit_skips_settlement_persistence",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": false,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": { "p2": 100 },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": { "p1": "親", "p2": "子A" }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "1:p1:0"
+      },
+      "drawnDice": [1, 1, 1],
+      "expectedSettlementTriggered": false,
+      "expectedSettlementRecord": null
+    }
+  ]
+}

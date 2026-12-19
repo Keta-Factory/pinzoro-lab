@@ -608,8 +608,31 @@ export function createOnlineHostActionCore(deps: OnlineHostActionCoreDeps) {
       }
     }, "セッション終了に失敗しました");
 
+  const runSerializedSettlement = async (
+    roundNo: number,
+    task: () => Promise<void>,
+  ): Promise<void> => {
+    if (!deps.isHostRef.current || deps.settlingRoundNoRef.current === roundNo) {
+      return;
+    }
+    deps.settlingRoundNoRef.current = roundNo;
+    deps.setIsSettling(true);
+    await deps.enqueueHostMutation(async () => {
+      try {
+        await task();
+      } finally {
+        if (deps.settlingRoundNoRef.current === roundNo) {
+          deps.settlingRoundNoRef.current = null;
+        }
+        deps.setIsSettling(false);
+      }
+    });
+  };
+
   return {
     settleIfHost,
+    runSerializedSettlement,
+    refreshUntilSettledSynced,
     startGame,
     nextRound,
     continueWithShortageSpectators,

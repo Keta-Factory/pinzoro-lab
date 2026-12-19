@@ -87,7 +87,7 @@ export interface SlotSpinState {
 }
 
 export type SlotSpinEvent =
-  | { readonly type: "SPIN_START" }
+  | { readonly type: "SPIN_START"; readonly predeterminedDice?: DiceRoll }
   | { readonly type: "REEL_STOP"; readonly reelIndex: ReelIndex; readonly observedFace?: DieValue }
   | {
       readonly type: "REEL_RESPIN";
@@ -250,13 +250,22 @@ function advanceFrozenStop(
   };
 }
 
-function handleSpinStart(config: SlotSpinConfig, rng: Rng): SlotSpinTransitionResult {
-  const internalDice = rollThreeDice(rng);
+function handleSpinStart(
+  config: SlotSpinConfig,
+  rng: Rng,
+  predeterminedDice?: DiceRoll,
+): SlotSpinTransitionResult {
+  const internalDice: DiceRoll = predeterminedDice
+    ? [predeterminedDice[0], predeterminedDice[1], predeterminedDice[2]]
+    : rollThreeDice(rng);
   const internalHand = evaluateHand(internalDice);
   const plannedFreeze = rollPlannedFreeze(internalDice, rng);
   const freezePlanned = plannedFreeze !== null;
   const cutinPlan = buildCutinPlanForSpin(internalHand, freezePlanned, rng);
-  const vitaPlanned = rollPlannedVita(internalHand, config.allowVita, freezePlanned, rng);
+  const vitaPlanned =
+    predeterminedDice !== undefined
+      ? false
+      : rollPlannedVita(internalHand, config.allowVita, freezePlanned, rng);
   const presentationPlan: SlotPresentationPlan = {
     freeze: plannedFreeze,
     cutin: cutinPlan,
@@ -487,7 +496,9 @@ export function transitionSlotSpin(
   rng: Rng = Math.random,
 ): SlotSpinTransitionResult {
   if (event.type === "SPIN_START") {
-    return state.phase === "spinning" ? noOp(state) : handleSpinStart(config, rng);
+    return state.phase === "spinning"
+      ? noOp(state)
+      : handleSpinStart(config, rng, event.predeterminedDice);
   }
   if (event.type === "REEL_RESPIN") return handleReelRespin(state, event);
   if (state.phase !== "spinning") return noOp(state);

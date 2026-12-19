@@ -169,7 +169,8 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
           turnBannerGateStatus={room.turnBannerGateStatus}
           onAcknowledgeTurnBanner={room.acknowledgeTurnBanner}
           onNextRound={() => void room.nextRound()}
-          onRollComplete={room.submitMyRoll}
+          onRequestRoll={room.requestChinchiroRoll}
+          onCommitRoll={room.commitChinchiroRoll}
           onBlackjackAction={room.submitBlackjackAction}
           onFinishGame={handleFinishGame}
         />

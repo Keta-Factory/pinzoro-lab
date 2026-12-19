@@ -15,7 +15,10 @@ import { PARENT_GOLD_DECORATION, type PlayerColorToken } from "@/domain/session/
 import { BlackjackTableView } from "@/features/games/blackjack/BlackjackTableView";
 import { formatHandLabel, getHandAccentColor } from "@/features/games/chinchiro/handLabel";
 import { SlotMachineRenderer } from "@/features/games/chinchiro/renderers/slot/SlotMachineRenderer";
-import type { ChinchiroRollCompleteHandler } from "@/features/games/chinchiro/renderers/types";
+import type {
+  AuthoritativeRollCommitHandler,
+  AuthoritativeRollRequestHandler,
+} from "@/features/games/chinchiro/renderers/types";
 import type { ParticipantRecord } from "@/infrastructure/db/mappers";
 
 interface OnlineActiveRoundSectionProps {
@@ -32,7 +35,8 @@ interface OnlineActiveRoundSectionProps {
   readonly turnBannerGateStatus: OnlineTurnBannerGateStatus;
   readonly onAcknowledgeTurnBanner: (turnKey: string) => void;
   readonly onNextRound: () => void;
-  readonly onRollComplete: ChinchiroRollCompleteHandler;
+  readonly onRequestRoll: AuthoritativeRollRequestHandler;
+  readonly onCommitRoll: AuthoritativeRollCommitHandler;
   readonly onBlackjackAction: (action: BlackjackAction) => void;
   readonly onFinishGame: () => void;
 }
@@ -261,7 +265,8 @@ export function OnlineActiveRoundSection({
   turnBannerGateStatus,
   onAcknowledgeTurnBanner,
   onNextRound,
-  onRollComplete,
+  onRequestRoll,
+  onCommitRoll,
   onBlackjackAction,
   onFinishGame,
 }: OnlineActiveRoundSectionProps) {
@@ -316,6 +321,7 @@ export function OnlineActiveRoundSection({
       {activeRound.gameType === "chinchiro" ? (
         <View style={styles.slotStageExpand}>
           <SlotMachineRenderer
+            rollMode="authoritative"
             disabled={!isMyTurn || isMutating || turnBannerWaitingForOthers}
             allowVita={false}
             vitaTriggerRate={0}
@@ -328,7 +334,8 @@ export function OnlineActiveRoundSection({
             turnBannerWaitingForOthers={turnBannerWaitingForOthers}
             turnBannerWaitingGuideText={turnBannerWaitingGuideText}
             onTurnBannerDismiss={onAcknowledgeTurnBanner}
-            onRollComplete={onRollComplete}
+            onRequestRoll={onRequestRoll}
+            onCommitRoll={onCommitRoll}
           />
         </View>
       ) : (

@@ -57,7 +57,12 @@ appId: com.ku74n1.pinzorolab
 - tapOn: "自由BET額を入力"
 - eraseText: 10
 - inputText: "600"
-- hideKeyboard
+- tapOn:
+    text: "^(Done|完了)$"
+    enabled: true
+- extendedWaitUntil:
+    notVisible: "^(Done|完了)$"
+    timeout: 5000
 - assertVisible: "所持チップ（500）以下で入力してください"
 - takeScreenshot: 03-over-bet-blocked
 - evalScript: ${output.needBet = true}
@@ -204,8 +209,8 @@ appId: com.ku74n1.pinzorolab
                 commands:
                   - assertVisible: "観戦中"
                   - takeScreenshot: 06-add-chips-modal
-            - tapOn: "+5000"
-            - tapOn: "+5000 追加"
+            - tapOn: "^[+]5000$"
+            - tapOn: "^[+]5000 追加$"
             - evalScript: ${output.rebuyAttempts += 1}
             - waitForAnimationToEnd
       - extendedWaitUntil:
@@ -243,8 +248,8 @@ appId: com.ku74n1.pinzorolab
                 commands:
                   - assertVisible: "観戦中"
                   - takeScreenshot: 06-add-chips-modal
-            - tapOn: "+5000"
-            - tapOn: "+5000 追加"
+            - tapOn: "^[+]5000$"
+            - tapOn: "^[+]5000 追加$"
             - evalScript: ${output.rebuyAttempts += 1}
             - scrollUntilVisible:
                 element: "参加メンバーの持ちチップ"
