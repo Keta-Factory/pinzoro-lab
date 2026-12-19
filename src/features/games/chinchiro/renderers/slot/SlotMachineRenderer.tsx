@@ -12,6 +12,7 @@ import { type LayoutChangeEvent, Pressable, StyleSheet, Text, View } from "react
 import { useReducedMotion } from "react-native-reanimated";
 import { CUTIN_DEFINITIONS } from "@/domain/games/chinchiro/cutin.data";
 import type { PresentationCue, ReelIndex } from "@/domain/games/chinchiro/presentation";
+import { DEFAULT_PRESENTATION_FREQUENCY } from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { DieValue } from "@/domain/games/chinchiro/rules";
 import { detectTenpaiPair, resolveRemainingReelIndex } from "@/domain/games/chinchiro/slotMotion";
 import {
@@ -25,8 +26,6 @@ import {
   type SlotSpinState,
   transitionSlotSpin,
 } from "@/domain/games/chinchiro/slotSession";
-import { resolvePlayerColorBySeatIndex } from "@/domain/session/playerColors";
-import { formatHandLabel } from "@/features/games/chinchiro/handLabel";
 import {
   type ActiveCutinPresentation,
   CutinPresentationLayer,
@@ -41,8 +40,11 @@ import {
   shouldUnlockAbortedVitaReel,
 } from "@/features/games/chinchiro/renderers/slot/slotAttemptLifecycle";
 import {
-  formatSlotTopPillText,
+  formatFinalHandAnnouncement,
   resolveSlotMarqueePresentation,
+  resolveSlotTopPillMeta,
+  shouldPlayTenpaiFeedback,
+  shouldSuppressSlotDecorative,
 } from "@/features/games/chinchiro/renderers/slot/slotMarqueeViewModel";
 import { dismissCutinById } from "@/features/games/chinchiro/renderers/slot/slotPresentationQueue";
 import {
@@ -76,6 +78,7 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
     disabled,
     allowVita,
     vitaTriggerRate,
+    presentationFrequency = DEFAULT_PRESENTATION_FREQUENCY,
     rollAttemptKey,
     playerName,
     remainingRolls,
@@ -186,15 +189,18 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
   }, [isFreezeLocked, turnBannerOverlay.isInputLocked]);
 
   const spinConfig = useMemo<SlotSpinConfig>(
-    () => ({ allowVita, vitaTriggerRate }),
-    [allowVita, vitaTriggerRate],
+    () => ({ allowVita, vitaTriggerRate, presentationFrequency }),
+    [allowVita, presentationFrequency, vitaTriggerRate],
   );
-
+  const suppressDecorative = shouldSuppressSlotDecorative(spinState, presentationFrequency);
   const canStopReels =
     isSpinning && !disabled && !isPresentationBusy && !turnBannerOverlay.isInputLocked;
   const leverDisabled =
     disabled || isSpinning || isRollBusy || isPresentationBusy || turnBannerOverlay.isInputLocked;
-  const tenpai = useMemo(() => detectTenpaiPair(spinState.stoppedReels), [spinState.stoppedReels]);
+  const tenpai = useMemo(
+    () => (suppressDecorative ? null : detectTenpaiPair(spinState.stoppedReels)),
+    [spinState.stoppedReels, suppressDecorative],
+  );
   const remainingReel = useMemo(
     () => resolveRemainingReelIndex(spinState.stoppedReels),
     [spinState.stoppedReels],
@@ -205,28 +211,16 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
         spinState,
         disabled || turnBannerOverlay.isInputLocked,
         isResultDisplayed,
+        suppressDecorative,
       ),
-    [disabled, isResultDisplayed, spinState, turnBannerOverlay.isInputLocked],
+    [disabled, isResultDisplayed, spinState, suppressDecorative, turnBannerOverlay.isInputLocked],
   );
-  const topPillPlayerColor = turnBanner
-    ? resolvePlayerColorBySeatIndex(turnBanner.seatOrder)
-    : null;
-  const isTopPillParent = turnBanner?.role === "parent";
-  const topPillText = useMemo(
-    () =>
-      formatSlotTopPillText(
-        playerName,
-        remainingRolls,
-        topPillPlayerColor ? undefined : tableLabel,
-      ),
-    [playerName, remainingRolls, tableLabel, topPillPlayerColor],
+  const topPill = useMemo(
+    () => resolveSlotTopPillMeta(turnBanner, playerName, remainingRolls, tableLabel),
+    [playerName, remainingRolls, tableLabel, turnBanner],
   );
-  const hasTopPill = topPillText.length > 0 || topPillPlayerColor !== null;
   const isVitaPresentationActive = isSpinning && spinState.vita.active;
-  const finalHandAnnouncement =
-    isResultCommitted && spinState.phase === "completed" && spinState.finalHand !== null
-      ? `確定結果：${formatHandLabel(spinState.finalHand)}`
-      : "";
+  const finalHandAnnouncement = formatFinalHandAnnouncement(spinState, isResultCommitted);
 
   useEffect(() => {
     if (!isMounted()) return;
@@ -251,7 +245,7 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
     remainingReel,
     tenpai,
     marquee,
-    hasTopPill,
+    hasTopPill: topPill.hasTopPill,
     reducedMotion,
   });
   const { lockReelOnUI, restartReelsOnUI } = stageMotion;
@@ -408,8 +402,11 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
     ) => {
       if (!verifyAndCommitCompletedRoll(nextState)) return;
 
-      const hadTenpai = detectTenpaiPair(spinStateRef.current.stoppedReels) !== null;
-      const hasTenpaiNow = detectTenpaiPair(nextState.stoppedReels) !== null;
+      const playTenpai = shouldPlayTenpaiFeedback(
+        spinStateRef.current,
+        nextState,
+        wasFreezeAutoStop,
+      );
       spinStateRef.current = nextState;
       setSpinState(nextState);
 
@@ -424,7 +421,7 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
           vitaObservedFace,
         );
       }
-      if (!hadTenpai && hasTenpaiNow && !nextState.vita.active && !wasFreezeAutoStop) {
+      if (playTenpai) {
         runManagedHaptic(playTenpaiHaptic);
         playSlotSound("tenpai");
       }
@@ -455,12 +452,14 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
     };
   }, [commitTransition, disabledRef, isMounted, spinConfig]);
 
+  const e2eSpinRng = props.rollMode === "authoritative" ? undefined : props.e2eSpinRng;
   const beginSpinWithDice = useCallback(
     (predeterminedDice?: readonly [DieValue, DieValue, DieValue], rollId?: string | null) => {
       const result = transitionSlotSpin(
         spinStateRef.current,
         predeterminedDice ? { type: "SPIN_START", predeterminedDice } : { type: "SPIN_START" },
         spinConfig,
+        e2eSpinRng,
       );
       if (result.state.phase !== "spinning") return;
       markSpinStarted(rollId);
@@ -477,6 +476,7 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
     [
       clearPendingHaptics,
       commitTransition,
+      e2eSpinRng,
       markSpinStarted,
       playSlotSound,
       runManagedHaptic,
@@ -602,11 +602,11 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
 
       <SlotTopPillOverlay
         canvasScale={canvasScale}
-        isParent={isTopPillParent}
+        isParent={topPill.isParent}
         isVitaPresentationActive={isVitaPresentationActive}
-        playerColor={topPillPlayerColor}
+        playerColor={topPill.playerColor}
         rect={SLOT_LAYOUT.topPill}
-        text={topPillText}
+        text={topPill.text}
       />
 
       <View

@@ -1,3 +1,5 @@
+import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
+import type { Rng } from "@/domain/games/chinchiro/probability";
 import type { ChinchiroHand, DiceRoll } from "@/domain/games/chinchiro/rules";
 import type { TurnBannerDescriptor } from "@/domain/games/chinchiro/turnBanner";
 
@@ -23,6 +25,7 @@ export type AuthoritativeRollCommitHandler = (
 
 interface ChinchiroRendererBaseProps {
   readonly disabled: boolean;
+  readonly presentationFrequency?: PresentationFrequency;
   readonly rollAttemptKey?: string;
   readonly playerName?: string;
   readonly remainingRolls?: number;
@@ -38,6 +41,7 @@ interface LocalChinchiroRendererProps extends ChinchiroRendererBaseProps {
   readonly rollMode?: "local";
   readonly allowVita: boolean;
   readonly vitaTriggerRate: number;
+  readonly e2eSpinRng?: Rng;
   readonly onRollComplete: ChinchiroRollCompleteHandler;
 }
 

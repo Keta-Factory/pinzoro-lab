@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useContext, useMemo, useReducer } from "react";
 import type { BlackjackAction } from "@/domain/games/blackjack/roundState";
+import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 import type { GameType } from "@/domain/session/session";
 import {
@@ -17,6 +18,7 @@ interface LocalSessionContextValue {
   applyRoll(dice: DiceRoll): void;
   applyBlackjackAction(action: BlackjackAction): void;
   switchGame(gameType: GameType): void;
+  setPresentationFrequency(presentationFrequency: PresentationFrequency): void;
   nextRound(): void;
   continueWithShortageSpectators(): void;
   addChips(participantId: string, amount: number): void;
@@ -41,6 +43,8 @@ export function LocalSessionProvider({ children }: { readonly children: ReactNod
       applyRoll: (dice) => dispatch({ type: "APPLY_ROLL", dice }),
       applyBlackjackAction: (action) => dispatch({ type: "APPLY_BLACKJACK_ACTION", action }),
       switchGame: (gameType) => dispatch({ type: "SWITCH_GAME", gameType }),
+      setPresentationFrequency: (presentationFrequency) =>
+        dispatch({ type: "SET_PRESENTATION_FREQUENCY", presentationFrequency }),
       nextRound: () => dispatch({ type: "NEXT_ROUND" }),
       continueWithShortageSpectators: () => dispatch({ type: "CONTINUE_WITH_SHORTAGE_SPECTATORS" }),
       addChips: (participantId, amount) => dispatch({ type: "ADD_CHIPS", participantId, amount }),

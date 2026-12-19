@@ -5,6 +5,10 @@ import {
   type BlackjackAction,
   createBlackjackRound,
 } from "@/domain/games/blackjack/roundState";
+import {
+  DEFAULT_PRESENTATION_FREQUENCY,
+  type PresentationFrequency,
+} from "@/domain/games/chinchiro/presentationFrequency.data";
 import { applyRollToRound, createChinchiroRound } from "@/domain/games/chinchiro/roundState";
 import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 import {
@@ -34,6 +38,7 @@ export interface LocalSessionConfig {
   readonly maxRolls: number;
   readonly allowVita: boolean;
   readonly vitaTriggerRate: number;
+  readonly presentationFrequency: PresentationFrequency;
 }
 
 export interface LocalBetPhase {
@@ -95,6 +100,10 @@ export type LocalSessionAction =
   | { readonly type: "APPLY_ROLL"; readonly dice: DiceRoll }
   | { readonly type: "APPLY_BLACKJACK_ACTION"; readonly action: BlackjackAction }
   | { readonly type: "SWITCH_GAME"; readonly gameType: GameType }
+  | {
+      readonly type: "SET_PRESENTATION_FREQUENCY";
+      readonly presentationFrequency: PresentationFrequency;
+    }
   | { readonly type: "NEXT_ROUND" }
   | { readonly type: "CONTINUE_WITH_SHORTAGE_SPECTATORS" }
   | { readonly type: "ADD_CHIPS"; readonly participantId: string; readonly amount: number }
@@ -110,6 +119,7 @@ export const INITIAL_LOCAL_SESSION_STATE: LocalSessionStoreState = {
     maxRolls: 3,
     allowVita: true,
     vitaTriggerRate: 0.2,
+    presentationFrequency: DEFAULT_PRESENTATION_FREQUENCY,
   },
   session: null,
   betPhase: null,
@@ -633,6 +643,15 @@ export function localSessionReducer(
 
     case "SWITCH_GAME":
       return reduceSwitchGame(state, action.gameType);
+
+    case "SET_PRESENTATION_FREQUENCY":
+      return {
+        ...state,
+        config: {
+          ...state.config,
+          presentationFrequency: action.presentationFrequency,
+        },
+      };
 
     case "NEXT_ROUND":
       return reduceNextRound(state);

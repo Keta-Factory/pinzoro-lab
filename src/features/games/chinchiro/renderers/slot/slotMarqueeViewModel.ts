@@ -1,6 +1,10 @@
+import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { ChinchiroHand } from "@/domain/games/chinchiro/rules";
 import { detectTenpaiPair } from "@/domain/games/chinchiro/slotMotion";
 import type { SlotSpinState } from "@/domain/games/chinchiro/slotSession";
+import type { TurnBannerDescriptor } from "@/domain/games/chinchiro/turnBanner";
+import { resolvePlayerColorBySeatIndex } from "@/domain/session/playerColors";
+import { formatHandLabel } from "@/features/games/chinchiro/handLabel";
 import type { MarqueeDisplayMode } from "@/features/games/chinchiro/renderers/slot/drawSlotCabinetSkia";
 
 export interface SlotMarqueePresentation {
@@ -58,7 +62,10 @@ function resolveVitaHeadline(isAvoid: boolean, expectedMultiplier: 5 | 3 | null)
   return isAvoid ? "AVOID −2" : "JEWEL TIMING";
 }
 
-function resolveSpinningMarquee(state: SlotSpinState): SlotMarqueePresentation {
+function resolveSpinningMarquee(
+  state: SlotSpinState,
+  suppressDecorative: boolean,
+): SlotMarqueePresentation {
   const tenpai = detectTenpaiPair(state.stoppedReels);
   if (state.vita.active) {
     const isAvoid = state.vita.target?.mode === "avoid";
@@ -69,7 +76,7 @@ function resolveSpinningMarquee(state: SlotSpinState): SlotMarqueePresentation {
       microLabel: "◈ VITA ZONE ACTIVE",
     };
   }
-  if (tenpai !== null) {
+  if (!suppressDecorative && tenpai !== null) {
     return {
       mode: "tenpai",
       eyebrow: tenpai.reach === "PINZORO" ? "✦ ROYAL LOCK ✦" : "✦ HAND LOCKED ✦",
@@ -89,12 +96,13 @@ export function resolveSlotMarqueePresentation(
   state: SlotSpinState,
   disabled: boolean,
   isResultCommitted = true,
+  suppressDecorative = false,
 ): SlotMarqueePresentation {
   if (isResultCommitted && state.phase === "completed" && state.finalHand !== null) {
     return resolveCompletedMarquee(state.finalHand, disabled);
   }
   if (state.phase === "spinning") {
-    return resolveSpinningMarquee(state);
+    return resolveSpinningMarquee(state, suppressDecorative);
   }
   return {
     mode: "signature",
@@ -104,7 +112,30 @@ export function resolveSlotMarqueePresentation(
   };
 }
 
-export function formatSlotTopPillText(
+export function shouldSuppressSlotDecorative(
+  spinState: SlotSpinState,
+  configuredFrequency: PresentationFrequency,
+): boolean {
+  const activeFrequency =
+    spinState.phase === "spinning"
+      ? (spinState.presentationPlan?.frequency ?? configuredFrequency)
+      : configuredFrequency;
+  return activeFrequency === "none";
+}
+
+export function shouldPlayTenpaiFeedback(
+  prevState: SlotSpinState,
+  nextState: SlotSpinState,
+  wasFreezeAutoStop: boolean,
+): boolean {
+  if (wasFreezeAutoStop || nextState.vita.active) return false;
+  if (nextState.presentationPlan?.frequency === "none") return false;
+  const hadTenpai = detectTenpaiPair(prevState.stoppedReels) !== null;
+  const hasTenpaiNow = detectTenpaiPair(nextState.stoppedReels) !== null;
+  return !hadTenpai && hasTenpaiNow;
+}
+
+function formatSlotTopPillText(
   playerName: string | undefined,
   remainingRolls: number | undefined,
   tableLabel: string | undefined,
@@ -114,4 +145,33 @@ export function formatSlotTopPillText(
   if (playerName) parts.push(playerName);
   if (remainingRolls !== undefined) parts.push(`残り${remainingRolls}回`);
   return parts.join("  ·  ");
+}
+
+export function resolveSlotTopPillMeta(
+  turnBanner: TurnBannerDescriptor | null | undefined,
+  playerName: string | undefined,
+  remainingRolls: number | undefined,
+  tableLabel: string | undefined,
+) {
+  const playerColor = turnBanner ? resolvePlayerColorBySeatIndex(turnBanner.seatOrder) : null;
+  const text = formatSlotTopPillText(
+    playerName,
+    remainingRolls,
+    playerColor ? undefined : tableLabel,
+  );
+  return {
+    playerColor,
+    isParent: turnBanner?.role === "parent",
+    text,
+    hasTopPill: text.length > 0 || playerColor !== null,
+  };
+}
+
+export function formatFinalHandAnnouncement(
+  spinState: SlotSpinState,
+  isResultCommitted: boolean,
+): string {
+  return isResultCommitted && spinState.phase === "completed" && spinState.finalHand !== null
+    ? `確定結果：${formatHandLabel(spinState.finalHand)}`
+    : "";
 }

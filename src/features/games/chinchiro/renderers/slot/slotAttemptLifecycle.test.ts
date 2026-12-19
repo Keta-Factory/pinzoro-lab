@@ -20,13 +20,16 @@ import {
 function createSpinStateWithSeq(
   seq: readonly number[],
   config: SlotSpinConfig = { allowVita: false },
+  presentationSeq?: readonly number[],
 ): SlotSpinState {
   let idx = 0;
+  let presIdx = 0;
   return transitionSlotSpin(
     createInitialSlotSpinState(),
     { type: "SPIN_START" },
     config,
     () => seq[idx++] ?? 0.99,
+    presentationSeq ? () => presentationSeq[presIdx++] ?? 0.99 : undefined,
   ).state;
 }
 
@@ -137,7 +140,7 @@ describe("slotAttemptLifecycle", () => {
   it("フリーズ発動中の一時disabledはsuspend_freezeし、同一キー復帰時にresume_freezeで残りリールを完走できる", () => {
     const attemptKey = "round:2:actor:host:roll:0";
     const config: SlotSpinConfig = { allowVita: false };
-    const frozenAtStart = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01, 0.1, 0.1, 0.5], config);
+    const frozenAtStart = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01], config, [0.1, 0.1, 0.5]);
     expect(frozenAtStart.freeze.triggered).toBe(true);
     expect(frozenAtStart.internalDice).toEqual([1, 1, 1]);
 
@@ -227,7 +230,7 @@ describe("slotAttemptLifecycle", () => {
 
   it("resolveFreezeResumePlanは未停止リールとtriggerの速度を伝搬し、trigger欠損時は既定速度へフォールバックする", () => {
     const config: SlotSpinConfig = { allowVita: false };
-    const frozen = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01, 0.1, 0.1, 0.5], config);
+    const frozen = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01], config, [0.1, 0.1, 0.5]);
     const afterReel0 = transitionSlotSpin(
       frozen,
       { type: "REEL_STOP", reelIndex: 0 },
@@ -292,7 +295,7 @@ describe("slotAttemptLifecycle", () => {
 
   it("フリーズ第3自動停止コミット後のクールダウン中はdisabledになってもsuspend_freezeせずkeepを返す", () => {
     const config: SlotSpinConfig = { allowVita: false };
-    let state = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01, 0.1, 0.1, 0.5], config);
+    let state = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01], config, [0.1, 0.1, 0.5]);
     expect(state.freeze.triggered).toBe(true);
     for (const reelIndex of [0, 1, 2] as const) {
       state = transitionSlotSpin(state, { type: "REEL_STOP", reelIndex }, config).state;
@@ -356,7 +359,7 @@ describe("slotAttemptLifecycle", () => {
 
   it("非同期commitRoll進行中の完了状態ではrollAttemptKey変化や一時disabledでもreset/suspend_freezeせずkeepを返す", () => {
     const config: SlotSpinConfig = { allowVita: false };
-    let completed = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01, 0.1, 0.1, 0.5], config);
+    let completed = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01], config, [0.1, 0.1, 0.5]);
     for (const reelIndex of [0, 1, 2] as const) {
       completed = transitionSlotSpin(completed, { type: "REEL_STOP", reelIndex }, config).state;
     }
@@ -425,7 +428,7 @@ describe("slotAttemptLifecycle", () => {
     const shigoro = completeWithDice([4, 5, 6]);
     const menashi = completeWithDice([1, 4, 6]);
     const hifumi = completeWithDice([1, 2, 3]);
-    let freezeCompleted = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01, 0.1, 0.1, 0.5], config);
+    let freezeCompleted = createSpinStateWithSeq([0.05, 0.05, 0.05, 0.01], config, [0.1, 0.1, 0.5]);
     for (const reelIndex of [0, 1, 2] as const) {
       freezeCompleted = transitionSlotSpin(
         freezeCompleted,

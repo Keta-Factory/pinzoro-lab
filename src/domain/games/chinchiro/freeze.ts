@@ -116,13 +116,20 @@ export function rollFreezeSilentDelayMs(rng: Rng = Math.random): number {
   return FREEZE_SILENT_DELAY_MIN_MS + offset;
 }
 
-export function rollPlannedFreeze(
+export function rollFreezeExemption(
   internalDice: DiceRoll,
   rng: Rng = Math.random,
-): FreezeTrigger | null {
+): FreezeTargetDieValue | null {
   const targetDieValue = resolveFreezeTargetDieValue(internalDice);
   if (targetDieValue === null) return null;
   if (rng() >= FREEZE_TOTAL_PROBABILITY_BY_DIE[targetDieValue]) return null;
+  return targetDieValue;
+}
+
+export function buildPlannedFreezeTrigger(
+  targetDieValue: FreezeTargetDieValue,
+  rng: Rng = Math.random,
+): FreezeTrigger {
   return {
     pattern: rollFreezePattern(rng),
     timing: rollFreezeTiming(rng),
@@ -131,6 +138,15 @@ export function rollPlannedFreeze(
     silentDelayMs: rollFreezeSilentDelayMs(rng),
     respinMsPerFace: FREEZE_RESPIN_MS_PER_FACE,
   };
+}
+
+export function rollPlannedFreeze(
+  internalDice: DiceRoll,
+  rng: Rng = Math.random,
+): FreezeTrigger | null {
+  const targetDieValue = rollFreezeExemption(internalDice, rng);
+  if (targetDieValue === null) return null;
+  return buildPlannedFreezeTrigger(targetDieValue, rng);
 }
 
 export function resolveEffectiveSilentDelayMs(

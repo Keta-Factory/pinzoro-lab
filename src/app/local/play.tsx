@@ -17,6 +17,7 @@ import {
   planNextRound,
 } from "@/domain/session/participation";
 import type { SessionState } from "@/domain/session/session";
+import { claimInitialLocalTableE2eRng } from "@/features/games/chinchiro/renderers/slot/e2eSlotRng";
 import { AddChipsModal } from "@/features/session/AddChipsModal";
 import { confirmFinishSession } from "@/features/session/confirmFinishSession";
 import { GameSwitcherModal } from "@/features/session/GameSwitcherModal";
@@ -179,6 +180,7 @@ export default function LocalPlayScreen() {
     applyRoll,
     applyBlackjackAction,
     switchGame,
+    setPresentationFrequency,
     nextRound,
     continueWithShortageSpectators,
     addChips,
@@ -193,6 +195,15 @@ export default function LocalPlayScreen() {
     shortageSpectatorIds,
     config,
   } = state;
+  const [e2eRngBinding] = useState(() =>
+    session?.status === "playing"
+      ? { sessionId: session.id, rng: claimInitialLocalTableE2eRng(session.id) }
+      : null,
+  );
+  const e2eSpinRng =
+    e2eRngBinding && session && e2eRngBinding.sessionId === session.id
+      ? e2eRngBinding.rng
+      : undefined;
 
   if (session?.status !== "playing") {
     return (
@@ -318,6 +329,7 @@ export default function LocalPlayScreen() {
           baseBet={config.baseBet}
           allowVita={config.allowVita}
           vitaTriggerRate={config.vitaTriggerRate}
+          presentationFrequency={config.presentationFrequency}
           rejoinChoice={
             <SpectatorRejoinChoiceCard
               candidates={rejoinCandidates}
@@ -328,10 +340,12 @@ export default function LocalPlayScreen() {
             />
           }
           pendingRejoinChoiceCount={pendingRejoinChoiceCount}
+          e2eSpinRng={e2eSpinRng}
           onConfirmBet={confirmChildBet}
           onSkipBet={skipBetPhaseWithDefault}
           onApplyRoll={applyRoll}
           onApplyBlackjackAction={applyBlackjackAction}
+          onChangePresentationFrequency={setPresentationFrequency}
           onNextRound={nextRound}
           onContinueWithShortageSpectators={continueWithShortageSpectators}
           onOpenAddChips={() => openAddChips(null)}

@@ -1,4 +1,8 @@
 import * as Crypto from "expo-crypto";
+import {
+  DEFAULT_PRESENTATION_FREQUENCY,
+  type PresentationFrequency,
+} from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { ReplayRound } from "@/domain/session/replay";
 import type { GameType } from "@/domain/session/session";
 import {
@@ -53,6 +57,7 @@ export interface CreateOnlineRoomInput {
   readonly gameType?: GameType;
   readonly initialChips: number;
   readonly baseBet: number;
+  readonly presentationFrequency?: PresentationFrequency;
 }
 
 function requireClient() {
@@ -240,6 +245,7 @@ export const supabaseSessionRepository = {
           maxRolls: 3,
           allowVita: false,
           vitaTriggerRate: 0,
+          presentationFrequency: input.presentationFrequency ?? DEFAULT_PRESENTATION_FREQUENCY,
           chipTheme: "classic",
           activeRoundLineup: null,
         },

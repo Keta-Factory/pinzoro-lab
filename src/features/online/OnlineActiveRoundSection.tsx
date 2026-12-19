@@ -6,6 +6,7 @@ import {
   formatOnlineTurnBannerWaitingText,
   type OnlineTurnBannerGateStatus,
 } from "@/domain/games/chinchiro/onlineTurnBannerGate";
+import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
 import { createChinchiroTurnBannerDescriptor } from "@/domain/games/chinchiro/turnBanner";
 import {
   resolveParticipantColorById,
@@ -27,6 +28,7 @@ interface OnlineActiveRoundSectionProps {
   readonly participants: readonly ParticipantRecord[];
   readonly activePlayer: ParticipantRecord | undefined;
   readonly rollAttemptKey: string | undefined;
+  readonly presentationFrequency: PresentationFrequency;
   readonly isHost: boolean;
   readonly isSettled: boolean;
   readonly isSettling: boolean;
@@ -257,6 +259,7 @@ export function OnlineActiveRoundSection({
   participants,
   activePlayer,
   rollAttemptKey,
+  presentationFrequency,
   isHost,
   isSettled,
   isSettling,
@@ -325,6 +328,7 @@ export function OnlineActiveRoundSection({
             disabled={!isMyTurn || isMutating || turnBannerWaitingForOthers}
             allowVita={false}
             vitaTriggerRate={0}
+            presentationFrequency={presentationFrequency}
             rollAttemptKey={rollAttemptKey}
             playerName={activePlayer?.displayName}
             remainingRolls={remainingRolls}

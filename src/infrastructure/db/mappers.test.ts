@@ -55,6 +55,36 @@ describe("DB boundary mappers", () => {
     expect(session.settings.baseBet).toBe(200);
     expect(session.settings.initialChips).toBe(1000);
     expect(session.settings.allowVita).toBe(false);
+    expect(session.settings.presentationFrequency).toBe("normal");
+  });
+
+  it("未知のpresentationFrequencyを含むセッション行でも部屋読込と未完了精算の復元を継続できる", () => {
+    const pendingSettlement = {
+      roundNo: 3,
+      cycleNo: 1,
+      gameType: "chinchiro" as const,
+      parentParticipantId: UUID_2,
+      chipDeltas: { [UUID_2]: 300, [UUID_1]: -300 },
+      appliedParticipantIds: [],
+    };
+    const session = parseSessionRow({
+      id: UUID_1,
+      mode: "online",
+      status: "playing",
+      invite_code: "AB12CD",
+      host_user_id: UUID_2,
+      settings_json: {
+        baseBet: 300,
+        presentationFrequency: "future_mode",
+        pendingSettlement,
+      },
+      created_at: "2026-12-12T00:00:00Z",
+      ended_at: null,
+    });
+
+    expect(session.settings.presentationFrequency).toBe("normal");
+    expect(session.settings.baseBet).toBe(300);
+    expect(session.settings.pendingSettlement).toEqual(pendingSettlement);
   });
 
   it("1台回し未登録ゲスト（user_id = null）の参加行を変換できる", () => {

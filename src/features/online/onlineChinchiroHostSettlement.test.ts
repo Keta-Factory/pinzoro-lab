@@ -39,6 +39,7 @@ function createSnapshot(withPendingMarker = false): RoomSnapshot {
         maxRolls: 3,
         allowVita: false,
         vitaTriggerRate: 0,
+        presentationFrequency: "normal",
         chipTheme: "classic",
         activeRoundLineup: {
           roundNo: 1,

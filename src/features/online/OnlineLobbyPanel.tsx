@@ -1,8 +1,13 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GAME_CATALOG } from "@/domain/games/catalog.data";
+import {
+  DEFAULT_PRESENTATION_FREQUENCY,
+  type PresentationFrequency,
+} from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { GameType } from "@/domain/session/session";
 import { useAuth } from "@/features/auth/AuthContext";
+import { PresentationFrequencySelector } from "@/features/games/chinchiro/PresentationFrequencySelector";
 import { QrJoinScannerModal } from "@/features/online/QrJoinScannerModal";
 import { supabaseSessionRepository } from "@/infrastructure/db/sessionRepository";
 
@@ -20,6 +25,9 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
   const [gameType, setGameType] = useState<GameType>("chinchiro");
   const [initialChips, setInitialChips] = useState<number>(1000);
   const [baseBet, setBaseBet] = useState<number>(100);
+  const [presentationFrequency, setPresentationFrequency] = useState<PresentationFrequency>(
+    DEFAULT_PRESENTATION_FREQUENCY,
+  );
   const [inviteCode, setInviteCode] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,6 +43,7 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
         gameType,
         initialChips,
         baseBet,
+        presentationFrequency,
       });
       onEnterRoom(session.id);
     } catch (err: unknown) {
@@ -130,6 +139,14 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
                 </Pressable>
               ))}
             </View>
+
+            {gameType === "chinchiro" && (
+              <PresentationFrequencySelector
+                variant="online"
+                value={presentationFrequency}
+                onChange={setPresentationFrequency}
+              />
+            )}
 
             <Pressable
               disabled={busy}
