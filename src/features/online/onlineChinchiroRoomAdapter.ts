@@ -9,6 +9,10 @@ import type {
   TrackedChinchiroRound,
 } from "@/application/onlineChinchiro/onlineChinchiroContract";
 import { createOnlineChinchiroService } from "@/application/onlineChinchiro/onlineChinchiroService";
+import {
+  type ChinchiroHandRateSetting,
+  DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+} from "@/domain/games/chinchiro/gameSettings";
 import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
 import {
   type OnlineTurnBannerGateState,
@@ -136,9 +140,11 @@ export function createOnlineChinchiroRoomBridge(
     const prevTracked = deps.trackedRoundRef.current;
     if (!canApplyExternalResolution(snap, prevTracked, resolution)) return;
     const cycleNo = prevTracked?.cycleNo;
+    const chinchiroRates = prevTracked?.chinchiroRates;
     deps.updateTrackedRound({
       roundNo: resolution.attempt.roundNo,
       ...(cycleNo !== undefined ? { cycleNo } : {}),
+      ...(chinchiroRates !== undefined ? { chinchiroRates } : {}),
       round: { gameType: "chinchiro", state: resolution.nextRoundState },
     });
     const actor = snap?.participants.find(
@@ -147,6 +153,18 @@ export function createOnlineChinchiroRoomBridge(
     deps.setLastEventText(
       `${actor?.displayName ?? "プレイヤー"} の出目：[${resolution.dice.join("・")}]`,
     );
+  };
+
+  const resolveAdapterRates = (
+    snap: RoomSnapshot | null,
+    tracked: TrackedActiveRound | null,
+  ): ChinchiroHandRateSetting | undefined => {
+    if (tracked?.round.gameType !== "chinchiro") return undefined;
+    const persisted = snap?.session.settings.activeRoundLineup;
+    if (persisted && persisted.roundNo === tracked.roundNo && persisted.gameType === "chinchiro") {
+      return persisted.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
+    }
+    return tracked.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
   };
 
   const readState = (): OnlineChinchiroRoomContext => {
@@ -164,6 +182,7 @@ export function createOnlineChinchiroRoomBridge(
       (snap
         ? resolveOnlinePlanCycleNo(planSnapshotNextRound(snap), snap.lastRound?.cycleNo ?? 1)
         : 1);
+    const activeChinchiroRates = resolveAdapterRates(snap, tracked);
 
     return {
       sessionId: deps.sessionId,
@@ -176,6 +195,7 @@ export function createOnlineChinchiroRoomBridge(
       isTurnBannerReady: gateStatus.isReady,
       activeRound: toTrackedChinchiroRound(tracked),
       participantNames: toParticipantNamesMap(snap),
+      ...(activeChinchiroRates !== undefined ? { activeChinchiroRates } : {}),
     };
   };
 
@@ -186,9 +206,15 @@ export function createOnlineChinchiroRoomBridge(
       statePort: {
         readState,
         applyRoundState(nextRound, eventSummary) {
+          const prevTracked = deps.trackedRoundRef.current;
+          const preservedRates =
+            prevTracked && prevTracked.roundNo === nextRound.roundNo
+              ? prevTracked.chinchiroRates
+              : undefined;
           deps.updateTrackedRound({
             roundNo: nextRound.roundNo,
             ...(nextRound.cycleNo !== undefined ? { cycleNo: nextRound.cycleNo } : {}),
+            ...(preservedRates !== undefined ? { chinchiroRates: preservedRates } : {}),
             round: { gameType: "chinchiro", state: nextRound.state },
           });
           deps.setLastEventText(
