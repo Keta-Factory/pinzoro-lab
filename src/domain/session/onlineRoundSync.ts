@@ -290,9 +290,12 @@ export function resolveOnlineChinchiroRoundFromEvent(input: {
     Boolean(input.persistedLineup) &&
     input.persistedLineup?.roundNo === input.event.roundNo &&
     input.persistedLineup?.gameType === "chinchiro";
+  if (!hasMatchingPersistedLineup && input.event.chinchiroRates?.mode === "custom") {
+    return null;
+  }
   const resolvedRates = hasMatchingPersistedLineup
     ? (input.persistedLineup?.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING)
-    : (input.event.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING);
+    : DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
 
   return {
     roundNo: input.event.roundNo,

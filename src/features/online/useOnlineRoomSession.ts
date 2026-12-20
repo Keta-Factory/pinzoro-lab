@@ -88,7 +88,7 @@ interface OnlineRoomSessionState {
   nextRound(): Promise<void>;
   continueWithShortageSpectators(): Promise<void>;
   switchGame(gameType: GameType): Promise<void>;
-  updateChinchiroRates(chinchiroRates: ChinchiroHandRateSetting): Promise<void>;
+  updateChinchiroRates(chinchiroRates: ChinchiroHandRateSetting): Promise<boolean>;
   requestChinchiroRoll(attemptKey: string): Promise<AuthoritativeChinchiroRoll | null>;
   commitChinchiroRoll(attemptKey: string, rollId: string): Promise<boolean>;
   submitBlackjackAction(action: BlackjackAction): boolean;
