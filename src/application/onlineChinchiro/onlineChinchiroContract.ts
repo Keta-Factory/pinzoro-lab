@@ -1,4 +1,5 @@
 import type { ChinchiroHandRateSetting } from "@/domain/games/chinchiro/gameSettings";
+import type { ChinchiroRollHistorySource } from "@/domain/games/chinchiro/onlineRollSync";
 import type {
   ChinchiroRollAttemptIdentity,
   ChinchiroRoundState,
@@ -10,6 +11,7 @@ export interface TrackedChinchiroRound {
   readonly roundNo: number;
   readonly cycleNo?: number;
   readonly state: ChinchiroRoundState;
+  readonly historySource?: ChinchiroRollHistorySource;
 }
 
 export interface OnlineChinchiroRoomContext {
@@ -190,6 +192,7 @@ export type EnsureOnlineChinchiroSettlementResult =
         | "NOT_HOST"
         | "SESSION_MISMATCH"
         | "SETTLEMENT_UNSUPPORTED"
+        | "UNVERIFIED_HISTORY"
         | "PERSIST_FAILED";
       readonly message?: string;
     };

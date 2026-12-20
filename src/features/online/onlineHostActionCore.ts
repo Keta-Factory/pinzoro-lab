@@ -4,7 +4,10 @@ import {
   type ChinchiroHandRateSetting,
   isValidChinchiroHandRateSetting,
 } from "@/domain/games/chinchiro/gameSettings";
-import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
+import {
+  hasUnverifiedChinchiroSyncHistory,
+  type TrackedActiveRound,
+} from "@/domain/games/chinchiro/onlineRollSync";
 import {
   prunePendingBlackjackActions,
   type QueuedBlackjackAction,
@@ -107,6 +110,7 @@ export function createOnlineHostActionCore(deps: OnlineHostActionCoreDeps) {
   const settleIfHost = (tracked: TrackedActiveRound, currentSnap: RoomSnapshot) => {
     if (
       !isActiveRoundSettled(tracked.round) ||
+      hasUnverifiedChinchiroSyncHistory(tracked) ||
       !deps.isHostRef.current ||
       currentSnap.roundCount >= tracked.roundNo ||
       deps.settlingRoundNoRef.current === tracked.roundNo

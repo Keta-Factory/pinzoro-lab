@@ -18,6 +18,8 @@ export interface VerifiedChinchiroRollRecord {
   readonly dice: DiceRoll;
 }
 
+export type ChinchiroRollHistorySource = "sequential" | "state_sync";
+
 export interface TrackedActiveRound {
   readonly roundNo: number;
   readonly cycleNo?: number;
@@ -25,6 +27,13 @@ export interface TrackedActiveRound {
   readonly chinchiroRates?: ChinchiroHandRateSetting;
   readonly round: ActiveRound;
   readonly chinchiroRolls?: readonly VerifiedChinchiroRollRecord[];
+  readonly chinchiroHistorySource?: ChinchiroRollHistorySource;
+}
+
+export function hasUnverifiedChinchiroSyncHistory(
+  tracked: Pick<TrackedActiveRound, "round" | "chinchiroHistorySource"> | null | undefined,
+): boolean {
+  return tracked?.round.gameType === "chinchiro" && tracked.chinchiroHistorySource === "state_sync";
 }
 
 export interface SnapshotRoundSyncInput {

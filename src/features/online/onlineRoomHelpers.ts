@@ -1,7 +1,10 @@
 import { getActiveRoundParentId, isActiveRoundSettled } from "@/domain/games/activeRound";
 import type { PlayingCard } from "@/domain/games/blackjack/cards";
 import type { BlackjackAction } from "@/domain/games/blackjack/roundState";
-import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
+import {
+  hasUnverifiedChinchiroSyncHistory,
+  type TrackedActiveRound,
+} from "@/domain/games/chinchiro/onlineRollSync";
 import { isValidOnlineLineupForParticipants } from "@/domain/session/onlineRoundSync";
 import { isFixedBetShortageAmount, type RoundLineup } from "@/domain/session/participation";
 import type { GameType } from "@/domain/session/session";
@@ -119,7 +122,9 @@ export function isStillCurrentSettledRound(
     currentSnap.session.status === "playing" &&
     currentSnap.session.settings.gameType === tracked.round.gameType &&
     currentSnap.roundCount < tracked.roundNo &&
+    !hasUnverifiedChinchiroSyncHistory(tracked) &&
     currentTracked !== null &&
+    !hasUnverifiedChinchiroSyncHistory(currentTracked) &&
     currentTracked.roundNo === tracked.roundNo &&
     currentTracked.round.gameType === tracked.round.gameType &&
     isActiveRoundSettled(currentTracked.round) &&
