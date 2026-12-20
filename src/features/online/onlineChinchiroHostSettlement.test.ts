@@ -3,6 +3,7 @@ import type {
   OnlineChinchiroService,
   OnlineChinchiroSettlementRecord,
 } from "@/application/onlineChinchiro/onlineChinchiroContract";
+import type { PlayingCard } from "@/domain/games/blackjack/cards";
 import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
 import {
   createInitialOnlineTurnBannerGateState,
@@ -21,6 +22,17 @@ import type { RoomChannel } from "@/infrastructure/realtime/roomChannel";
 
 const P1 = "11111111-1111-4111-8111-111111111111";
 const P2 = "22222222-2222-4222-8222-222222222222";
+
+const NON_BJ_DECK: readonly PlayingCard[] = [
+  { suit: "spades", rank: 5 },
+  { suit: "hearts", rank: 6 },
+  { suit: "clubs", rank: 7 },
+  { suit: "diamonds", rank: 8 },
+  { suit: "spades", rank: 9 },
+  { suit: "hearts", rank: 10 },
+  { suit: "clubs", rank: 2 },
+  { suit: "diamonds", rank: 3 },
+];
 
 function createSnapshot(withPendingMarker = false): RoomSnapshot {
   return {
@@ -237,6 +249,7 @@ function createIntegratedHarness(options?: {
       errors.push(msg);
     },
     repository: hostRepo,
+    createBlackjackDeck: () => NON_BJ_DECK,
     ensureChinchiroSettlementPersisted: async (input) => {
       if (!bridgeRef) return { persisted: false };
       return bridgeRef.ensureRoundSettlementPersisted(input);
@@ -314,11 +327,32 @@ function createUnsupportedExternalService(): OnlineChinchiroService {
 }
 
 describe("onlineChinchiro host settlement integration", () => {
-  it("標準構成はホスト遷移精算を同一サービス主体へ統一し、外部未対応時は全経路で旧Supabase保存を遮断して遮断メッセージを保持する", async () => {
-    const standard = createIntegratedHarness();
-    await standard.hostCore.nextRound();
-    expect(standard.hostRepoRecord).not.toHaveBeenCalled();
-    expect(standard.servicePersisted).toHaveLength(1);
+  it("標準構成は次局開始・ゲーム切替・終了・中断復旧のホスト精算を同一サービス主体へ統一し、外部未対応時は全経路で旧Supabase保存を遮断して遮断メッセージを保持する", async () => {
+    const standardNext = createIntegratedHarness();
+    await standardNext.hostCore.nextRound();
+    expect(standardNext.hostRepoRecord).not.toHaveBeenCalled();
+    expect(standardNext.servicePersisted).toHaveLength(1);
+
+    const standardSwitch = createIntegratedHarness();
+    await standardSwitch.hostCore.switchGame("blackjack");
+    expect(standardSwitch.hostRepoRecord).not.toHaveBeenCalled();
+    expect(standardSwitch.servicePersisted).toHaveLength(1);
+    expect(standardSwitch.hostRepo.updateSessionGameType).toHaveBeenCalledTimes(1);
+
+    const standardFinish = createIntegratedHarness();
+    await standardFinish.hostCore.finishGame();
+    expect(standardFinish.hostRepoRecord).not.toHaveBeenCalled();
+    expect(standardFinish.servicePersisted).toHaveLength(1);
+    expect(standardFinish.hostRepo.updateSessionStatus).toHaveBeenCalledWith(
+      "session-1",
+      "finished",
+    );
+
+    const standardPendingRecovery = createIntegratedHarness({ withPendingMarker: true });
+    await standardPendingRecovery.hostCore.nextRound();
+    expect(standardPendingRecovery.hostRepoRecord).not.toHaveBeenCalled();
+    expect(standardPendingRecovery.servicePersisted).toHaveLength(1);
+    expect(standardPendingRecovery.hostRepo.updateSessionActiveLineup).toHaveBeenCalledTimes(1);
 
     const unsupported = createUnsupportedExternalService();
 
@@ -342,6 +376,60 @@ describe("onlineChinchiro host settlement integration", () => {
     expect(blockedFinish.hostRepoRecord).not.toHaveBeenCalled();
     expect(blockedFinish.hostRepo.updateSessionStatus).not.toHaveBeenCalled();
     expect(blockedFinish.errors.at(-1)).toContain("旧経路への保存を遮断");
+  });
+
+  it("通常精算は同一サービス主体へ保存し、直後の次局開始・ゲーム切替・終了でも同一局を二重保存しない", async () => {
+    const createActiveRoundHarness = () =>
+      createIntegratedHarness({
+        initialTracked: {
+          roundNo: 1,
+          cycleNo: 1,
+          round: {
+            gameType: "chinchiro",
+            state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
+          },
+        },
+        rollDice: () => [1, 1, 1],
+      });
+
+    const nextRoundHarness = createActiveRoundHarness();
+    const rolledForNext = await nextRoundHarness.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(rolledForNext).not.toBeNull();
+    expect(
+      await nextRoundHarness.bridge.commitMyRoll(`1:${P1}:0`, rolledForNext?.rollId ?? ""),
+    ).toBe(true);
+    await nextRoundHarness.hostCore.nextRound();
+    await nextRoundHarness.flushMutationQueue();
+    expect(nextRoundHarness.hostRepoRecord).not.toHaveBeenCalled();
+    expect(nextRoundHarness.servicePersisted).toHaveLength(1);
+    expect(nextRoundHarness.hostRepo.updateSessionActiveLineup).toHaveBeenCalledTimes(1);
+
+    const switchHarness = createActiveRoundHarness();
+    const rolledForSwitch = await switchHarness.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(rolledForSwitch).not.toBeNull();
+    expect(
+      await switchHarness.bridge.commitMyRoll(`1:${P1}:0`, rolledForSwitch?.rollId ?? ""),
+    ).toBe(true);
+    await switchHarness.flushMutationQueue();
+    await switchHarness.hostCore.switchGame("blackjack");
+    expect(switchHarness.hostRepoRecord).not.toHaveBeenCalled();
+    expect(switchHarness.servicePersisted).toHaveLength(1);
+    expect(switchHarness.hostRepo.updateSessionGameType).toHaveBeenCalledTimes(1);
+
+    const finishHarness = createActiveRoundHarness();
+    const rolledForFinish = await finishHarness.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(rolledForFinish).not.toBeNull();
+    expect(
+      await finishHarness.bridge.commitMyRoll(`1:${P1}:0`, rolledForFinish?.rollId ?? ""),
+    ).toBe(true);
+    await finishHarness.flushMutationQueue();
+    await finishHarness.hostCore.finishGame();
+    expect(finishHarness.hostRepoRecord).not.toHaveBeenCalled();
+    expect(finishHarness.servicePersisted).toHaveLength(1);
+    expect(finishHarness.hostRepo.updateSessionStatus).toHaveBeenCalledWith(
+      "session-1",
+      "finished",
+    );
   });
 
   it("外部サービスがスナップショット未同期のままpersisted:trueを返すとnextRound・switchGame・finishGame・遷移中終局すべて安全に停止してエラー通知する", async () => {
@@ -454,6 +542,7 @@ describe("onlineChinchiro host settlement integration", () => {
     await blockingMutation;
     await harness.flushMutationQueue();
 
+    expect(harness.hostRepoRecord).not.toHaveBeenCalled();
     expect(harness.servicePersisted).toEqual([
       {
         sessionId: "session-1",
