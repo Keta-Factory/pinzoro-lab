@@ -2,7 +2,6 @@ import type {
   EnsureOnlineChinchiroSettlementResult,
   IncomingOnlineChinchiroRollEvent,
   OnlineChinchiroDiceRoller,
-  OnlineChinchiroPendingSettlementInput,
   OnlineChinchiroRollResolution,
   OnlineChinchiroRoomContext,
   OnlineChinchiroService,
@@ -35,6 +34,7 @@ import {
 } from "@/domain/games/chinchiro/roundState";
 import { resolveOnlinePlanCycleNo } from "@/domain/session/onlineRoundSync";
 import type { AuthoritativeChinchiroRoll } from "@/features/games/chinchiro/renderers/types";
+import type { ChinchiroHostSettlementInput } from "@/features/online/onlineHostSettlement";
 import { planSnapshotNextRound } from "@/features/online/onlineRoomViewState";
 import type { RoomSnapshot } from "@/infrastructure/db/sessionRepository";
 import {
@@ -70,10 +70,9 @@ export interface OnlineChinchiroRoomBridge {
   commitMyRoll(attemptKey: string, rollId: string): Promise<boolean>;
   applyRemoteRoll(event: IncomingOnlineChinchiroRollEvent): Promise<boolean>;
   applyStateSync(payload: OnlineChinchiroStateSyncPayload): boolean;
-  ensureRoundSettlementPersisted(input: {
-    readonly targetRoundNo: number;
-    readonly pendingSettlement?: OnlineChinchiroPendingSettlementInput | null;
-  }): Promise<EnsureOnlineChinchiroSettlementResult>;
+  ensureRoundSettlementPersisted(
+    input: ChinchiroHostSettlementInput,
+  ): Promise<EnsureOnlineChinchiroSettlementResult>;
   resetPending(): void;
 }
 
@@ -279,10 +278,7 @@ export function createOnlineChinchiroRoomBridge(
 
   const executeEnsureSettlement = async (
     ensureSettlement: NonNullable<OnlineChinchiroService["ensureSettlementPersisted"]>,
-    input: {
-      readonly targetRoundNo: number;
-      readonly pendingSettlement?: OnlineChinchiroPendingSettlementInput | null;
-    },
+    input: ChinchiroHostSettlementInput,
   ): Promise<EnsureOnlineChinchiroSettlementResult> => {
     const unverifiedTarget =
       isUnverifiedSettledChinchiroTarget(
@@ -294,9 +290,9 @@ export function createOnlineChinchiroRoomBridge(
     if (unverifiedTarget) {
       if (input.pendingSettlement) {
         const pendingResult = await ensureSettlement({
+          ...input,
           sessionId: deps.sessionId,
           targetRoundNo: input.pendingSettlement.roundNo,
-          pendingSettlement: input.pendingSettlement,
         });
         if (!pendingResult.persisted) return pendingResult;
       }
@@ -307,9 +303,8 @@ export function createOnlineChinchiroRoomBridge(
       };
     }
     return ensureSettlement({
+      ...input,
       sessionId: deps.sessionId,
-      targetRoundNo: input.targetRoundNo,
-      pendingSettlement: input.pendingSettlement,
     });
   };
 

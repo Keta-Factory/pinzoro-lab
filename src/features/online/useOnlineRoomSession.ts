@@ -33,6 +33,7 @@ import {
   createOnlineChinchiroRoomBridge,
   type OnlineChinchiroRoomBridge,
 } from "@/features/online/onlineChinchiroRoomAdapter";
+import type { ChinchiroHostSettlementInput } from "@/features/online/onlineHostSettlement";
 import {
   formatBlackjackActionEventText,
   needsShortageSpectatorsSyncOnStart,
@@ -277,16 +278,7 @@ export function useOnlineRoomSession(sessionId: string): OnlineRoomSessionState 
   }, [awaitSupersededRefresh, commitLoadedSnapshot, sessionId]);
 
   const ensureChinchiroSettlementPersisted = useCallback(
-    async (input: {
-      readonly targetRoundNo: number;
-      readonly pendingSettlement?: {
-        readonly sessionId: string;
-        readonly roundNo: number;
-        readonly cycleNo: number;
-        readonly parentParticipantId: string;
-        readonly chipDeltas: Readonly<Record<string, number>>;
-      } | null;
-    }) => {
+    async (input: ChinchiroHostSettlementInput) => {
       const bridge = chinchiroBridgeRef.current;
       if (!bridge) {
         return {
