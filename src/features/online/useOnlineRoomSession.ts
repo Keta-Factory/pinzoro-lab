@@ -2,11 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ActiveRound } from "@/domain/games/activeRound";
 import type { BlackjackAction, BlackjackActionAttempt } from "@/domain/games/blackjack/roundState";
 import { getGameCatalogEntry } from "@/domain/games/catalog.data";
+import type { ChinchiroHandRateSetting } from "@/domain/games/chinchiro/gameSettings";
 import {
-  areChinchiroHandRateSettingsEqual,
-  type ChinchiroHandRateSetting,
-} from "@/domain/games/chinchiro/gameSettings";
-import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
+  shouldResetPendingChinchiroRoll,
+  type TrackedActiveRound,
+} from "@/domain/games/chinchiro/onlineRollSync";
 import type { OnlineTurnBannerGateStatus } from "@/domain/games/chinchiro/onlineTurnBannerGate";
 import {
   drainPendingBlackjackActions,
@@ -160,25 +160,7 @@ export function useOnlineRoomSession(sessionId: string): OnlineRoomSessionState 
       const prevRound = trackedRoundRef.current;
       trackedRoundRef.current = nextRound;
       setTrackedRound(nextRound);
-      const lineupChanged =
-        prevRound?.round.gameType === "chinchiro" &&
-        nextRound?.round.gameType === "chinchiro" &&
-        (prevRound.round.state.parentId !== nextRound.round.state.parentId ||
-          prevRound.round.state.childIds.length !== nextRound.round.state.childIds.length ||
-          prevRound.round.state.childIds.some(
-            (id, index) => id !== nextRound.round.state.childIds[index],
-          ));
-      const ratesChanged =
-        prevRound?.round.gameType === "chinchiro" &&
-        nextRound?.round.gameType === "chinchiro" &&
-        !areChinchiroHandRateSettingsEqual(prevRound.chinchiroRates, nextRound.chinchiroRates);
-      if (
-        nextRound === null ||
-        nextRound.round.gameType !== "chinchiro" ||
-        (prevRound !== null && prevRound.roundNo !== nextRound.roundNo) ||
-        lineupChanged ||
-        ratesChanged
-      ) {
+      if (shouldResetPendingChinchiroRoll(prevRound, nextRound)) {
         chinchiroBridgeRef.current?.resetPending();
       }
       turnSync.syncTurnBannerGateForRound(nextRound);

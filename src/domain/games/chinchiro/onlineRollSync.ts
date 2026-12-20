@@ -192,3 +192,25 @@ export function resolveSubmittedRollAttempt(input: {
     rollIndex: trackedRound.round.state.rollsUsed,
   };
 }
+
+export function shouldResetPendingChinchiroRoll(
+  prevRound: TrackedActiveRound | null,
+  nextRound: TrackedActiveRound | null,
+): boolean {
+  if (nextRound === null || nextRound.round.gameType !== "chinchiro") {
+    return true;
+  }
+  if (prevRound === null) {
+    return false;
+  }
+  if (prevRound.round.gameType !== "chinchiro") {
+    return true;
+  }
+  if (prevRound.roundNo !== nextRound.roundNo) {
+    return true;
+  }
+  if (!matchesExpectedLineup(prevRound.round, nextRound.round.state)) {
+    return true;
+  }
+  return !areChinchiroHandRateSettingsEqual(prevRound.chinchiroRates, nextRound.chinchiroRates);
+}
