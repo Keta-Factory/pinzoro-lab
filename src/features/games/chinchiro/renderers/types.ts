@@ -1,3 +1,5 @@
+import type { ChinchiroHandRateSetting } from "@/domain/games/chinchiro/gameSettings";
+import type { VitaFrequencyPreset } from "@/domain/games/chinchiro/gameSettings.data";
 import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { Rng } from "@/domain/games/chinchiro/probability";
 import type { ChinchiroHand, DiceRoll } from "@/domain/games/chinchiro/rules";
@@ -41,6 +43,8 @@ interface LocalChinchiroRendererProps extends ChinchiroRendererBaseProps {
   readonly rollMode?: "local";
   readonly allowVita: boolean;
   readonly vitaTriggerRate: number;
+  readonly chinchiroRates?: ChinchiroHandRateSetting;
+  readonly vitaFrequency?: VitaFrequencyPreset;
   readonly e2eSpinRng?: Rng;
   readonly onRollComplete: ChinchiroRollCompleteHandler;
 }

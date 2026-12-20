@@ -1,11 +1,25 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { ChipStackView } from "@/components/ChipStackView";
 import { CASINO_THEME } from "@/components/casino/theme.data";
 import { GAME_CATALOG, getGameCatalogEntry } from "@/domain/games/catalog.data";
+import {
+  type ChinchiroMatchSettings,
+  DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+  formatRatePercent,
+  getEffectiveHandRatePercents,
+  getMaxHandRateWarningLevel,
+  resolveVitaFrequency,
+} from "@/domain/games/chinchiro/gameSettings";
+import {
+  CHINCHIRO_RATE_WARNING_META,
+  VITA_FREQUENCY_META,
+} from "@/domain/games/chinchiro/gameSettings.data";
 import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { GameType } from "@/domain/session/session";
 import { PresentationFrequencySelector } from "@/features/games/chinchiro/PresentationFrequencySelector";
+import { ChinchiroSettingsEntryButton } from "@/features/session/ChinchiroSettingsEntryButton";
+import { ChinchiroSettingsModal } from "@/features/session/ChinchiroSettingsModal";
 import type { LocalSessionConfig } from "@/features/session/localSessionReducer";
 
 const INITIAL_CHIP_OPTIONS = [500, 1000, 2000, 5000] as const;
@@ -34,10 +48,18 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
   const [gameType, setGameType] = useState<GameType>(defaultConfig.gameType);
   const [initialChips, setInitialChips] = useState<number>(defaultConfig.initialChips);
   const [baseBet, setBaseBet] = useState<number>(defaultConfig.baseBet);
-  const [allowVita, setAllowVita] = useState<boolean>(defaultConfig.allowVita);
   const [presentationFrequency, setPresentationFrequency] = useState<PresentationFrequency>(
     defaultConfig.presentationFrequency,
   );
+  const [chinchiroSettings, setChinchiroSettings] = useState<ChinchiroMatchSettings>(() => ({
+    handRates: defaultConfig.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+    vitaFrequency: resolveVitaFrequency(defaultConfig.allowVita, defaultConfig.vitaFrequency),
+  }));
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+
+  const settingsWarningLevel = getMaxHandRateWarningLevel(chinchiroSettings.handRates);
+  const settingsWarningMeta = CHINCHIRO_RATE_WARNING_META[settingsWarningLevel];
+  const effectiveRates = getEffectiveHandRatePercents(chinchiroSettings.handRates);
 
   const updatePlayerName = (id: string, value: string) => {
     setPlayers((prev) => prev.map((p) => (p.id === id ? { ...p, name: value } : p)));
@@ -61,14 +83,20 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
         initialChips,
         baseBet,
         maxRolls: defaultConfig.maxRolls,
-        allowVita,
+        allowVita: chinchiroSettings.vitaFrequency !== "none",
         vitaTriggerRate: defaultConfig.vitaTriggerRate,
         presentationFrequency,
+        chinchiroRates: chinchiroSettings.handRates,
+        vitaFrequency: chinchiroSettings.vitaFrequency,
       },
     );
   };
 
   const selectedGame = getGameCatalogEntry(gameType);
+  const rateSummaryText =
+    chinchiroSettings.handRates.mode === "default"
+      ? "役確率：既定（216通り等確率・丸めなし）"
+      : `嵐 ${formatRatePercent(effectiveRates.arashi)}% ・ ピンゾロ ${formatRatePercent(effectiveRates.pinzoro)}% ・ ヒフミ ${formatRatePercent(effectiveRates.hifumi)}% ・ シゴロ ${formatRatePercent(effectiveRates.shigoro)}%`;
 
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -179,21 +207,27 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
             />
           </View>
 
-          <View style={styles.section}>
-            <View style={styles.switchRow}>
-              <View style={styles.switchLabels}>
-                <Text style={styles.sectionTitle}>ビタ押しチャンス</Text>
-                <Text style={styles.helperText}>
-                  ピンゾロ50%・アラシ40%・シゴロ30%・ヒフミ50%で最後の1本にビタ押し発動（フリーズ時は対象外）
-                </Text>
-              </View>
-              <Switch
-                value={allowVita}
-                onValueChange={setAllowVita}
-                trackColor={{ false: "#3D2630", true: CASINO_THEME.goldPrimary }}
-                thumbColor={CASINO_THEME.ivoryText}
+          <View
+            style={[
+              styles.section,
+              settingsWarningLevel !== "normal" && {
+                borderColor: settingsWarningMeta.borderColor,
+              },
+            ]}
+          >
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>役確率・ビタ押し設定</Text>
+              <ChinchiroSettingsEntryButton
+                warningLevel={settingsWarningLevel}
+                label="設定を開く"
+                onPress={() => setSettingsModalOpen(true)}
               />
             </View>
+            <Text style={styles.helperText}>{rateSummaryText}</Text>
+            <Text style={styles.helperText}>
+              ビタ押し：{VITA_FREQUENCY_META[chinchiroSettings.vitaFrequency].label}（
+              {VITA_FREQUENCY_META[chinchiroSettings.vitaFrequency].description}）
+            </Text>
           </View>
         </>
       )}
@@ -204,6 +238,16 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
       >
         <Text style={styles.startButtonText}>テーブルを開く（{selectedGame.shortLabel}）</Text>
       </Pressable>
+
+      <ChinchiroSettingsModal
+        visible={settingsModalOpen}
+        savedSettings={chinchiroSettings}
+        showVitaControl
+        timingPhase="before_start"
+        applyFromRoundNo={1}
+        onSave={setChinchiroSettings}
+        onClose={() => setSettingsModalOpen(false)}
+      />
     </ScrollView>
   );
 }
@@ -335,16 +379,6 @@ const styles = StyleSheet.create({
   optionTextSelected: {
     color: CASINO_THEME.inkOnGold,
     fontWeight: "800",
-  },
-  switchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  switchLabels: {
-    flex: 1,
-    gap: 4,
   },
   startButton: {
     backgroundColor: CASINO_THEME.goldPrimary,
