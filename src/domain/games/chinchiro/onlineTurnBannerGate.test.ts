@@ -22,7 +22,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_1,
         requiredParticipantIds: THREE_PLAYERS,
         selfParticipantId: "p1",
-        rollsUsed: 0,
       }),
     ).toEqual({
       turnKey: TURN_1,
@@ -42,7 +41,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_1,
         requiredParticipantIds: THREE_PLAYERS,
         selfParticipantId: "p1",
-        rollsUsed: 0,
       }),
     ).toEqual({
       turnKey: TURN_1,
@@ -56,7 +54,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_1,
         requiredParticipantIds: THREE_PLAYERS,
         selfParticipantId: "p2",
-        rollsUsed: 0,
       }),
     ).toEqual({
       turnKey: TURN_1,
@@ -76,7 +73,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_1,
         requiredParticipantIds: THREE_PLAYERS,
         selfParticipantId: "p3",
-        rollsUsed: 0,
       }),
     ).toEqual({
       turnKey: TURN_1,
@@ -96,7 +92,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_1,
         requiredParticipantIds: THREE_PLAYERS,
         selfParticipantId: "p1",
-        rollsUsed: 0,
       }),
     ).toEqual({
       turnKey: TURN_1,
@@ -126,7 +121,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_1,
         requiredParticipantIds: THREE_PLAYERS,
         selfParticipantId: "p1",
-        rollsUsed: 0,
       }).acknowledgedCount,
     ).toBe(1);
   });
@@ -169,7 +163,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_2,
         requiredParticipantIds: ["p1", "p2"],
         selfParticipantId: "p2",
-        rollsUsed: 0,
       }).isReady,
     ).toBe(true);
   });
@@ -189,7 +182,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_2,
         requiredParticipantIds: THREE_PLAYERS,
         selfParticipantId: "p1",
-        rollsUsed: 0,
       }),
     ).toEqual({
       turnKey: TURN_2,
@@ -207,15 +199,22 @@ describe("onlineTurnBannerGate", () => {
     });
   });
 
-  it("同一ターンの2投目以降やturnKeyなし・対象0名では再ロックされない", () => {
+  it("全員確認済みの同一ターン継続やturnKeyなし・対象0名ではロックされず、未確認状態は解除されない", () => {
     const unacked = syncOnlineTurnBannerGate(createInitialOnlineTurnBannerGateState(), TURN_1);
+    let allAcked = unacked;
+    for (const participantId of THREE_PLAYERS) {
+      allAcked = recordOnlineTurnBannerAck(allAcked, {
+        turnKey: TURN_1,
+        participantId,
+        requiredParticipantIds: THREE_PLAYERS,
+      });
+    }
 
     expect(
-      resolveOnlineTurnBannerGateStatus(unacked, {
+      resolveOnlineTurnBannerGateStatus(allAcked, {
         turnKey: TURN_1,
         requiredParticipantIds: THREE_PLAYERS,
         selfParticipantId: "p1",
-        rollsUsed: 1,
       }),
     ).toEqual({
       turnKey: TURN_1,
@@ -227,10 +226,23 @@ describe("onlineTurnBannerGate", () => {
 
     expect(
       resolveOnlineTurnBannerGateStatus(unacked, {
+        turnKey: TURN_1,
+        requiredParticipantIds: THREE_PLAYERS,
+        selfParticipantId: "p1",
+      }),
+    ).toEqual({
+      turnKey: TURN_1,
+      requiredCount: 3,
+      acknowledgedCount: 0,
+      selfAcknowledged: false,
+      isReady: false,
+    });
+
+    expect(
+      resolveOnlineTurnBannerGateStatus(unacked, {
         turnKey: null,
         requiredParticipantIds: THREE_PLAYERS,
         selfParticipantId: "p1",
-        rollsUsed: 0,
       }),
     ).toEqual({
       turnKey: null,
@@ -245,7 +257,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_1,
         requiredParticipantIds: [],
         selfParticipantId: null,
-        rollsUsed: 0,
       }),
     ).toEqual({
       turnKey: TURN_1,
@@ -274,7 +285,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_1,
         requiredParticipantIds: ["p1", "p2"],
         selfParticipantId: "p1",
-        rollsUsed: 0,
       }),
     ).toEqual({
       turnKey: TURN_1,
@@ -289,7 +299,6 @@ describe("onlineTurnBannerGate", () => {
         turnKey: TURN_1,
         requiredParticipantIds: ["p1", "p3", "p1"],
         selfParticipantId: "p2",
-        rollsUsed: 0,
       }),
     ).toEqual({
       turnKey: TURN_1,
@@ -419,15 +428,14 @@ describe("onlineTurnBannerGate", () => {
     ).toBe(false);
   });
 
-  it("防御境界: rollsUsed>0でも未記録端末は実記録ACKなしで応答せず、pendingバッファは上限で切り詰められる", () => {
+  it("防御境界: 未記録端末は確認解除されず実記録ACKなしで応答せず、pendingバッファは上限で切り詰められる", () => {
     const unacked = syncOnlineTurnBannerGate(createInitialOnlineTurnBannerGateState(), TURN_1);
-    const statusAfterRoll = resolveOnlineTurnBannerGateStatus(unacked, {
+    const statusWithoutAcks = resolveOnlineTurnBannerGateStatus(unacked, {
       turnKey: TURN_1,
       requiredParticipantIds: THREE_PLAYERS,
       selfParticipantId: "p2",
-      rollsUsed: 1,
     });
-    expect(statusAfterRoll.isReady).toBe(true);
+    expect(statusWithoutAcks.isReady).toBe(false);
     expect(
       hasRecordedOnlineTurnBannerAck(unacked, {
         turnKey: TURN_1,
@@ -461,5 +469,36 @@ describe("onlineTurnBannerGate", () => {
     expect(Object.keys(buffered.pendingAcksByTurnKey)).toHaveLength(4);
     expect(buffered.pendingAcksByTurnKey["1:CHILD_TURNS:p2"]).toBeUndefined();
     expect(buffered.pendingAcksByTurnKey["6:CHILD_TURNS:p2"]).toEqual(["p1"]);
+  });
+
+  it("18人(親1・子17)や局間・人数増加時の次ターン先行到着ACKが切り捨てられずsync時に全員合流する", () => {
+    const eighteenPlayers = Array.from({ length: 18 }, (_, i) => `p${i + 1}`);
+    let betweenRounds = createInitialOnlineTurnBannerGateState();
+    for (const participantId of eighteenPlayers) {
+      betweenRounds = recordOnlineTurnBannerAck(betweenRounds, {
+        turnKey: TURN_2,
+        participantId,
+        requiredParticipantIds: [],
+      });
+    }
+    const mergedBetween = syncOnlineTurnBannerGate(betweenRounds, TURN_2, eighteenPlayers);
+    expect(mergedBetween.acknowledgedParticipantIds).toHaveLength(18);
+
+    const thirtySixPlayers = Array.from({ length: 36 }, (_, i) => `p${i + 1}`);
+    let expanding = syncOnlineTurnBannerGate(
+      createInitialOnlineTurnBannerGateState(),
+      TURN_1,
+      thirtySixPlayers.slice(0, 16),
+    );
+    for (const participantId of thirtySixPlayers) {
+      expanding = recordOnlineTurnBannerAck(expanding, {
+        turnKey: TURN_2,
+        participantId,
+        requiredParticipantIds: thirtySixPlayers.slice(0, 16),
+        pendingParticipantLimit: thirtySixPlayers.length,
+      });
+    }
+    const mergedExpanded = syncOnlineTurnBannerGate(expanding, TURN_2, thirtySixPlayers);
+    expect(mergedExpanded.acknowledgedParticipantIds).toHaveLength(36);
   });
 });

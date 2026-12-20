@@ -13,7 +13,7 @@ export interface OnlineTurnBannerGateStatus {
 }
 
 const MAX_PENDING_TURN_KEYS = 4;
-const MAX_PENDING_PARTICIPANTS_PER_KEY = 17;
+const MAX_PENDING_PARTICIPANTS_PER_KEY = 32;
 
 export function createInitialOnlineTurnBannerGateState(): OnlineTurnBannerGateState {
   return {
@@ -61,9 +61,10 @@ function bufferPendingTurnBannerAck(
   pending: Readonly<Record<string, readonly string[]>>,
   turnKey: string,
   participantId: string,
+  maxParticipants: number,
 ): Readonly<Record<string, readonly string[]>> {
   const existing = pending[turnKey] ?? [];
-  if (existing.includes(participantId) || existing.length >= MAX_PENDING_PARTICIPANTS_PER_KEY) {
+  if (existing.includes(participantId) || existing.length >= maxParticipants) {
     return pending;
   }
   const nextEntries = Object.entries(pending).filter(([key]) => key !== turnKey);
@@ -80,6 +81,7 @@ export function recordOnlineTurnBannerAck(
     readonly turnKey: string;
     readonly participantId: string;
     readonly requiredParticipantIds: readonly string[];
+    readonly pendingParticipantLimit?: number;
   },
 ): OnlineTurnBannerGateState {
   if (state.turnKey !== input.turnKey) {
@@ -87,6 +89,11 @@ export function recordOnlineTurnBannerAck(
       state.pendingAcksByTurnKey,
       input.turnKey,
       input.participantId,
+      Math.max(
+        MAX_PENDING_PARTICIPANTS_PER_KEY,
+        new Set(input.requiredParticipantIds).size,
+        input.pendingParticipantLimit ?? 0,
+      ),
     );
     if (nextPending === state.pendingAcksByTurnKey) {
       return state;
@@ -159,11 +166,10 @@ export function resolveOnlineTurnBannerGateStatus(
     readonly turnKey: string | null;
     readonly requiredParticipantIds: readonly string[];
     readonly selfParticipantId: string | null | undefined;
-    readonly rollsUsed: number;
   },
 ): OnlineTurnBannerGateStatus {
   const uniqueRequired = Array.from(new Set(input.requiredParticipantIds));
-  if (input.turnKey === null || uniqueRequired.length === 0 || input.rollsUsed > 0) {
+  if (input.turnKey === null || uniqueRequired.length === 0) {
     return {
       turnKey: input.turnKey,
       requiredCount: uniqueRequired.length,

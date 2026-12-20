@@ -19,9 +19,10 @@ import {
   resolveActiveChinchiroTurnMeta,
   shouldRequestChinchiroSyncOnRejectedRoll,
 } from "@/domain/games/chinchiro/onlineChinchiroSync";
-import type {
-  TrackedActiveRound,
-  VerifiedChinchiroRollRecord,
+import {
+  hasUnverifiedChinchiroSyncHistory,
+  type TrackedActiveRound,
+  type VerifiedChinchiroRollRecord,
 } from "@/domain/games/chinchiro/onlineRollSync";
 import {
   type OnlineTurnBannerGateState,
@@ -90,8 +91,28 @@ function toTrackedChinchiroRound(tracked: TrackedActiveRound | null): TrackedChi
   return {
     roundNo: tracked.roundNo,
     ...(tracked.cycleNo !== undefined ? { cycleNo: tracked.cycleNo } : {}),
+    ...(tracked.chinchiroHistorySource !== undefined
+      ? { historySource: tracked.chinchiroHistorySource }
+      : {}),
     state: tracked.round.state,
   };
+}
+
+function isUnverifiedSettledChinchiroTarget(
+  tracked: TrackedActiveRound | null,
+  snapshot: RoomSnapshot | null,
+  targetRoundNo: number,
+  isHost: boolean,
+): boolean {
+  return (
+    isHost &&
+    tracked !== null &&
+    tracked.roundNo === targetRoundNo &&
+    tracked.round.gameType === "chinchiro" &&
+    tracked.round.state.phase === "SETTLED" &&
+    (snapshot?.roundCount ?? 0) < targetRoundNo &&
+    hasUnverifiedChinchiroSyncHistory(tracked)
+  );
 }
 
 function canApplyExternalResolution(
@@ -134,10 +155,17 @@ export function createOnlineChinchiroRoomBridge(
     if (!canApplyExternalResolution(snap, prevTracked, resolution)) return;
     const cycleNo = prevTracked?.cycleNo;
     const chinchiroRates = prevTracked?.chinchiroRates;
+    const preservedHistorySource =
+      prevTracked && prevTracked.roundNo === resolution.attempt.roundNo
+        ? prevTracked.chinchiroHistorySource
+        : undefined;
     deps.updateTrackedRound({
       roundNo: resolution.attempt.roundNo,
       ...(cycleNo !== undefined ? { cycleNo } : {}),
       ...(chinchiroRates !== undefined ? { chinchiroRates } : {}),
+      ...(preservedHistorySource !== undefined
+        ? { chinchiroHistorySource: preservedHistorySource }
+        : {}),
       round: { gameType: "chinchiro", state: resolution.nextRoundState },
       chinchiroRolls: appendRoll(resolution.attempt.roundNo, {
         ...resolution.attempt,
@@ -175,7 +203,6 @@ export function createOnlineChinchiroRoomBridge(
       turnKey: turnMeta.turnKey,
       requiredParticipantIds: turnMeta.requiredParticipantIds,
       selfParticipantId: deps.selfParticipantIdRef.current,
-      rollsUsed: turnMeta.rollsUsed,
     });
     const resolvedCycleNo =
       tracked?.cycleNo ??
@@ -211,10 +238,18 @@ export function createOnlineChinchiroRoomBridge(
             prevTracked && prevTracked.roundNo === nextRound.roundNo
               ? prevTracked.chinchiroRates
               : undefined;
+          const preservedHistorySource =
+            nextRound.historySource ??
+            (prevTracked && prevTracked.roundNo === nextRound.roundNo
+              ? prevTracked.chinchiroHistorySource
+              : undefined);
           deps.updateTrackedRound({
             roundNo: nextRound.roundNo,
             ...(nextRound.cycleNo !== undefined ? { cycleNo: nextRound.cycleNo } : {}),
             ...(preservedRates !== undefined ? { chinchiroRates: preservedRates } : {}),
+            ...(preservedHistorySource !== undefined
+              ? { chinchiroHistorySource: preservedHistorySource }
+              : {}),
             round: { gameType: "chinchiro", state: nextRound.state },
             chinchiroRolls: appendRoll(nextRound.roundNo, eventSummary),
           });
@@ -241,6 +276,42 @@ export function createOnlineChinchiroRoomBridge(
       },
       rollDice: deps.rollDice,
     });
+
+  const executeEnsureSettlement = async (
+    ensureSettlement: NonNullable<OnlineChinchiroService["ensureSettlementPersisted"]>,
+    input: {
+      readonly targetRoundNo: number;
+      readonly pendingSettlement?: OnlineChinchiroPendingSettlementInput | null;
+    },
+  ): Promise<EnsureOnlineChinchiroSettlementResult> => {
+    const unverifiedTarget =
+      isUnverifiedSettledChinchiroTarget(
+        deps.trackedRoundRef.current,
+        deps.snapshotRef.current,
+        input.targetRoundNo,
+        deps.isHostRef.current,
+      ) && input.pendingSettlement?.roundNo !== input.targetRoundNo;
+    if (unverifiedTarget) {
+      if (input.pendingSettlement) {
+        const pendingResult = await ensureSettlement({
+          sessionId: deps.sessionId,
+          targetRoundNo: input.pendingSettlement.roundNo,
+          pendingSettlement: input.pendingSettlement,
+        });
+        if (!pendingResult.persisted) return pendingResult;
+      }
+      return {
+        persisted: false,
+        reason: "UNVERIFIED_HISTORY",
+        message: "未検証の同期履歴を含む局は自動精算できません",
+      };
+    }
+    return ensureSettlement({
+      sessionId: deps.sessionId,
+      targetRoundNo: input.targetRoundNo,
+      pendingSettlement: input.pendingSettlement,
+    });
+  };
 
   return {
     service,
@@ -327,22 +398,18 @@ export function createOnlineChinchiroRoomBridge(
       if (!synced) return false;
       service.resetPending();
       deps.updateTrackedRound(synced);
-      service.settleCurrentRound?.();
       return true;
     },
     async ensureRoundSettlementPersisted(input) {
-      if (!service.ensureSettlementPersisted) {
+      const ensureSettlement = service.ensureSettlementPersisted;
+      if (!ensureSettlement) {
         const message =
           "外部サービスがホスト遷移・復旧時の精算確認に未対応のため、旧経路への保存を遮断しました";
         deps.setError(message);
         return { persisted: false, reason: "SETTLEMENT_UNSUPPORTED", message };
       }
       try {
-        const result = await service.ensureSettlementPersisted({
-          sessionId: deps.sessionId,
-          targetRoundNo: input.targetRoundNo,
-          pendingSettlement: input.pendingSettlement,
-        });
+        const result = await executeEnsureSettlement(ensureSettlement, input);
         if (!result.persisted && result.message) {
           deps.setError(result.message);
         }
