@@ -124,6 +124,10 @@ describe("parseSessionSettings", () => {
       appliedParticipantIds: ["p1"],
     };
     expect(parseSessionSettings({ pendingSettlement: pending }).pendingSettlement).toEqual(pending);
+    const pendingWithTargets = { ...pending, targetBaseChips: { p1: 1200, p2: -200 } };
+    expect(
+      parseSessionSettings({ pendingSettlement: pendingWithTargets }).pendingSettlement,
+    ).toEqual(pendingWithTargets);
     expect(parseSessionSettings({ pendingSettlement: null }).pendingSettlement).toBeNull();
     expect(parseSessionSettings({}).pendingSettlement).toBeUndefined();
 
@@ -141,9 +145,24 @@ describe("parseSessionSettings", () => {
         pendingSettlement: { ...pending, appliedParticipantIds: [""] },
       }),
     ).toThrow();
+    expect(() =>
+      parseSessionSettings({
+        pendingSettlement: { ...pending, targetBaseChips: { p1: 12.5 } },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseSessionSettings({
+        pendingSettlement: { ...pending, targetBaseChips: { "": 800 } },
+      }),
+    ).toThrow();
     expect(safeParseSessionSettings({ pendingSettlement: { ...pending, roundNo: 0 } })).toEqual(
       parseSessionSettings({}),
     );
+    expect(
+      safeParseSessionSettings({
+        pendingSettlement: { ...pending, targetBaseChips: { p1: 12.5 } },
+      }),
+    ).toEqual(parseSessionSettings({}));
   });
 
   it("shortageSpectatorIdsの正常値・省略・不正値を検証する", () => {
