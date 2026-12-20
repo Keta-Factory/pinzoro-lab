@@ -13,6 +13,7 @@ const BASE_CHINCHIRO_CONFIG: LocalSessionConfig = {
   maxRolls: 3,
   allowVita: false,
   vitaTriggerRate: 0,
+  presentationFrequency: "normal",
 };
 
 function startChinchiro(

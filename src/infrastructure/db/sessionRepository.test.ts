@@ -348,6 +348,7 @@ it("updateSessionActiveLineup と updateSessionGameType が確定メンバーを
     maxRolls: 3,
     allowVita: false,
     vitaTriggerRate: 0,
+    presentationFrequency: "normal" as const,
     chipTheme: "classic" as const,
   };
   const lineup = {
@@ -544,9 +545,14 @@ it("createOnlineRoom はactiveRoundLineup=nullで初期化し、startOnlineSessi
     },
     initialChips: 1000,
     baseBet: 100,
+    presentationFrequency: "high",
   });
   expect(created.settings.activeRoundLineup).toBeNull();
-  expect(createdSettings).toMatchObject({ activeRoundLineup: null });
+  expect(created.settings.presentationFrequency).toBe("high");
+  expect(createdSettings).toMatchObject({
+    activeRoundLineup: null,
+    presentationFrequency: "high",
+  });
 
   const lineup = {
     roundNo: 1,
@@ -563,8 +569,9 @@ it("createOnlineRoom はactiveRoundLineup=nullで初期化し、startOnlineSessi
   );
   expect(started.status).toBe("playing");
   expect(started.settings.activeRoundLineup).toEqual(lineup);
+  expect(started.settings.presentationFrequency).toBe("high");
   expect(startPayload).toMatchObject({
     status: "playing",
-    settings_json: { activeRoundLineup: lineup },
+    settings_json: { activeRoundLineup: lineup, presentationFrequency: "high" },
   });
 });

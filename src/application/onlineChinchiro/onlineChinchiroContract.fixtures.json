@@ -20,7 +20,10 @@
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -30,7 +33,11 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A",
+          "p3": "子B"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -44,27 +51,51 @@
         "accepted": true,
         "idempotentReplay": false,
         "resolution": {
+          "rollId": "1:p1:0#1",
           "sessionId": "session-1",
-          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 0 },
+          "attempt": {
+            "roundNo": 1,
+            "actorParticipantId": "p1",
+            "rollIndex": 0
+          },
           "attemptKey": "1:p1:0",
           "dice": [1, 1, 1],
-          "hand": { "kind": "PINZORO", "rank": 100, "multiplier": 5 },
+          "hand": {
+            "kind": "PINZORO",
+            "rank": 100,
+            "multiplier": 5
+          },
           "nextRoundState": {
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "SETTLED",
             "activeChildIndex": 0,
             "rollsUsed": 0,
-            "parentHand": { "kind": "PINZORO", "rank": 100, "multiplier": 5 },
+            "parentHand": {
+              "kind": "PINZORO",
+              "rank": 100,
+              "multiplier": 5
+            },
             "childHands": {},
-            "chipDeltas": { "p1": 1000, "p2": -500, "p3": -500 }
+            "chipDeltas": {
+              "p1": 1000,
+              "p2": -500,
+              "p3": -500
+            }
           },
           "nextTurnPlayerId": null,
           "settled": true,
-          "chipDeltas": { "p1": 1000, "p2": -500, "p3": -500 }
+          "chipDeltas": {
+            "p1": 1000,
+            "p2": -500,
+            "p3": -500
+          }
         }
       }
     },
@@ -86,7 +117,10 @@
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -96,7 +130,11 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A",
+          "p3": "子B"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -110,27 +148,51 @@
         "accepted": true,
         "idempotentReplay": false,
         "resolution": {
+          "rollId": "1:p1:0#1",
           "sessionId": "session-1",
-          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 0 },
+          "attempt": {
+            "roundNo": 1,
+            "actorParticipantId": "p1",
+            "rollIndex": 0
+          },
           "attemptKey": "1:p1:0",
           "dice": [3, 1, 2],
-          "hand": { "kind": "HIFUMI", "rank": -10, "multiplier": 2 },
+          "hand": {
+            "kind": "HIFUMI",
+            "rank": -10,
+            "multiplier": 2
+          },
           "nextRoundState": {
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "SETTLED",
             "activeChildIndex": 0,
             "rollsUsed": 0,
-            "parentHand": { "kind": "HIFUMI", "rank": -10, "multiplier": 2 },
+            "parentHand": {
+              "kind": "HIFUMI",
+              "rank": -10,
+              "multiplier": 2
+            },
             "childHands": {},
-            "chipDeltas": { "p1": -400, "p2": 200, "p3": 200 }
+            "chipDeltas": {
+              "p1": -400,
+              "p2": 200,
+              "p3": 200
+            }
           },
           "nextTurnPlayerId": null,
           "settled": true,
-          "chipDeltas": { "p1": -400, "p2": 200, "p3": 200 }
+          "chipDeltas": {
+            "p1": -400,
+            "p2": 200,
+            "p3": 200
+          }
         }
       }
     },
@@ -152,7 +214,10 @@
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -162,7 +227,11 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A",
+          "p3": "子B"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -176,16 +245,28 @@
         "accepted": true,
         "idempotentReplay": false,
         "resolution": {
+          "rollId": "1:p1:0#1",
           "sessionId": "session-1",
-          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 0 },
+          "attempt": {
+            "roundNo": 1,
+            "actorParticipantId": "p1",
+            "rollIndex": 0
+          },
           "attemptKey": "1:p1:0",
           "dice": [1, 4, 6],
-          "hand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+          "hand": {
+            "kind": "MENASHI",
+            "rank": 0,
+            "multiplier": 1
+          },
           "nextRoundState": {
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -218,7 +299,10 @@
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -228,7 +312,11 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A",
+          "p3": "子B"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -242,27 +330,51 @@
         "accepted": true,
         "idempotentReplay": false,
         "resolution": {
+          "rollId": "1:p1:2#1",
           "sessionId": "session-1",
-          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 2 },
+          "attempt": {
+            "roundNo": 1,
+            "actorParticipantId": "p1",
+            "rollIndex": 2
+          },
           "attemptKey": "1:p1:2",
           "dice": [2, 4, 6],
-          "hand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+          "hand": {
+            "kind": "MENASHI",
+            "rank": 0,
+            "multiplier": 1
+          },
           "nextRoundState": {
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "SETTLED",
             "activeChildIndex": 0,
             "rollsUsed": 0,
-            "parentHand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+            "parentHand": {
+              "kind": "MENASHI",
+              "rank": 0,
+              "multiplier": 1
+            },
             "childHands": {},
-            "chipDeltas": { "p1": -200, "p2": 100, "p3": 100 }
+            "chipDeltas": {
+              "p1": -200,
+              "p2": 100,
+              "p3": 100
+            }
           },
           "nextTurnPlayerId": null,
           "settled": true,
-          "chipDeltas": { "p1": -200, "p2": 100, "p3": 100 }
+          "chipDeltas": {
+            "p1": -200,
+            "p2": 100,
+            "p3": 100
+          }
         }
       }
     },
@@ -284,7 +396,10 @@
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -294,7 +409,11 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A",
+          "p3": "子B"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -308,21 +427,39 @@
         "accepted": true,
         "idempotentReplay": false,
         "resolution": {
+          "rollId": "1:p1:0#1",
           "sessionId": "session-1",
-          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 0 },
+          "attempt": {
+            "roundNo": 1,
+            "actorParticipantId": "p1",
+            "rollIndex": 0
+          },
           "attemptKey": "1:p1:0",
           "dice": [2, 2, 4],
-          "hand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+          "hand": {
+            "kind": "POINT",
+            "value": 4,
+            "rank": 14,
+            "multiplier": 1
+          },
           "nextRoundState": {
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "CHILD_TURNS",
             "activeChildIndex": 0,
             "rollsUsed": 0,
-            "parentHand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+            "parentHand": {
+              "kind": "POINT",
+              "value": 4,
+              "rank": 14,
+              "multiplier": 1
+            },
             "childHands": {},
             "chipDeltas": {}
           },
@@ -350,19 +487,36 @@
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "CHILD_TURNS",
             "activeChildIndex": 1,
             "rollsUsed": 0,
-            "parentHand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+            "parentHand": {
+              "kind": "POINT",
+              "value": 4,
+              "rank": 14,
+              "multiplier": 1
+            },
             "childHands": {
-              "p2": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 }
+              "p2": {
+                "kind": "POINT",
+                "value": 4,
+                "rank": 14,
+                "multiplier": 1
+              }
             },
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A", "p3": "子B" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A",
+          "p3": "子B"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -376,30 +530,66 @@
         "accepted": true,
         "idempotentReplay": false,
         "resolution": {
+          "rollId": "2:p3:0#1",
           "sessionId": "session-1",
-          "attempt": { "roundNo": 2, "actorParticipantId": "p3", "rollIndex": 0 },
+          "attempt": {
+            "roundNo": 2,
+            "actorParticipantId": "p3",
+            "rollIndex": 0
+          },
           "attemptKey": "2:p3:0",
           "dice": [5, 5, 5],
-          "hand": { "kind": "ARASHI", "value": 5, "rank": 75, "multiplier": 3 },
+          "hand": {
+            "kind": "ARASHI",
+            "value": 5,
+            "rank": 75,
+            "multiplier": 3
+          },
           "nextRoundState": {
             "parentId": "p1",
             "childIds": ["p2", "p3"],
             "baseBet": 100,
-            "childBets": { "p2": 100, "p3": 100 },
+            "childBets": {
+              "p2": 100,
+              "p3": 100
+            },
             "maxRolls": 3,
             "phase": "SETTLED",
             "activeChildIndex": 1,
             "rollsUsed": 0,
-            "parentHand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
-            "childHands": {
-              "p2": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
-              "p3": { "kind": "ARASHI", "value": 5, "rank": 75, "multiplier": 3 }
+            "parentHand": {
+              "kind": "POINT",
+              "value": 4,
+              "rank": 14,
+              "multiplier": 1
             },
-            "chipDeltas": { "p1": -300, "p2": 0, "p3": 300 }
+            "childHands": {
+              "p2": {
+                "kind": "POINT",
+                "value": 4,
+                "rank": 14,
+                "multiplier": 1
+              },
+              "p3": {
+                "kind": "ARASHI",
+                "value": 5,
+                "rank": 75,
+                "multiplier": 3
+              }
+            },
+            "chipDeltas": {
+              "p1": -300,
+              "p2": 0,
+              "p3": 300
+            }
           },
           "nextTurnPlayerId": null,
           "settled": true,
-          "chipDeltas": { "p1": -300, "p2": 0, "p3": 300 }
+          "chipDeltas": {
+            "p1": -300,
+            "p2": 0,
+            "p3": 300
+          }
         }
       }
     },
@@ -421,7 +611,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -431,7 +623,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -464,7 +659,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -474,7 +671,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -507,7 +707,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -517,7 +719,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -550,7 +755,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -560,7 +767,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -593,17 +803,29 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "SETTLED",
             "activeChildIndex": 0,
             "rollsUsed": 0,
-            "parentHand": { "kind": "PINZORO", "rank": 100, "multiplier": 5 },
+            "parentHand": {
+              "kind": "PINZORO",
+              "rank": 100,
+              "multiplier": 5
+            },
             "childHands": {},
-            "chipDeltas": { "p1": 500, "p2": -500 }
+            "chipDeltas": {
+              "p1": 500,
+              "p2": -500
+            }
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -636,7 +858,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -646,7 +870,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -679,7 +906,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -689,7 +918,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -697,6 +929,54 @@
         "actorParticipantId": "p1",
         "rollIndex": 0,
         "attemptKey": "broken"
+      },
+      "drawnDice": [1, 1, 1],
+      "expected": {
+        "accepted": false,
+        "reason": "INVALID_ATTEMPT_KEY"
+      }
+    },
+    {
+      "name": "reject_non_canonical_attempt_key",
+      "context": {
+        "sessionId": "session-1",
+        "sessionStatus": "playing",
+        "currentGameType": "chinchiro",
+        "roundCount": 0,
+        "resolvedCycleNo": 1,
+        "isHost": true,
+        "isTransitioning": false,
+        "isTurnBannerReady": true,
+        "activeRound": {
+          "roundNo": 1,
+          "cycleNo": 1,
+          "state": {
+            "parentId": "p1",
+            "childIds": ["p2"],
+            "baseBet": 100,
+            "childBets": {
+              "p2": 100
+            },
+            "maxRolls": 3,
+            "phase": "PARENT_TURN",
+            "activeChildIndex": 0,
+            "rollsUsed": 0,
+            "parentHand": null,
+            "childHands": {},
+            "chipDeltas": {}
+          }
+        },
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
+      },
+      "request": {
+        "sessionId": "session-1",
+        "roundNo": 1,
+        "actorParticipantId": "p1",
+        "rollIndex": 0,
+        "attemptKey": "01:p1:0"
       },
       "drawnDice": [1, 1, 1],
       "expected": {
@@ -722,7 +1002,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -732,7 +1014,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -759,7 +1044,10 @@
         "isTransitioning": false,
         "isTurnBannerReady": true,
         "activeRound": null,
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -792,17 +1080,27 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 200 },
+            "childBets": {
+              "p2": 200
+            },
             "maxRolls": 3,
             "phase": "CHILD_TURNS",
             "activeChildIndex": 0,
             "rollsUsed": 0,
-            "parentHand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+            "parentHand": {
+              "kind": "POINT",
+              "value": 4,
+              "rank": 14,
+              "multiplier": 1
+            },
             "childHands": {},
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -816,21 +1114,37 @@
         "accepted": true,
         "idempotentReplay": false,
         "resolution": {
+          "rollId": "1:p2:0#1",
           "sessionId": "session-1",
-          "attempt": { "roundNo": 1, "actorParticipantId": "p2", "rollIndex": 0 },
+          "attempt": {
+            "roundNo": 1,
+            "actorParticipantId": "p2",
+            "rollIndex": 0
+          },
           "attemptKey": "1:p2:0",
           "dice": [1, 4, 6],
-          "hand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+          "hand": {
+            "kind": "MENASHI",
+            "rank": 0,
+            "multiplier": 1
+          },
           "nextRoundState": {
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 200 },
+            "childBets": {
+              "p2": 200
+            },
             "maxRolls": 3,
             "phase": "CHILD_TURNS",
             "activeChildIndex": 0,
             "rollsUsed": 1,
-            "parentHand": { "kind": "POINT", "value": 4, "rank": 14, "multiplier": 1 },
+            "parentHand": {
+              "kind": "POINT",
+              "value": 4,
+              "rank": 14,
+              "multiplier": 1
+            },
             "childHands": {},
             "chipDeltas": {}
           },
@@ -858,17 +1172,26 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 250 },
+            "childBets": {
+              "p2": 250
+            },
             "maxRolls": 3,
             "phase": "CHILD_TURNS",
             "activeChildIndex": 0,
             "rollsUsed": 2,
-            "parentHand": { "kind": "SHIGORO", "rank": 50, "multiplier": 2 },
+            "parentHand": {
+              "kind": "SHIGORO",
+              "rank": 50,
+              "multiplier": 2
+            },
             "childHands": {},
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -882,29 +1205,54 @@
         "accepted": true,
         "idempotentReplay": false,
         "resolution": {
+          "rollId": "1:p2:2#1",
           "sessionId": "session-1",
-          "attempt": { "roundNo": 1, "actorParticipantId": "p2", "rollIndex": 2 },
+          "attempt": {
+            "roundNo": 1,
+            "actorParticipantId": "p2",
+            "rollIndex": 2
+          },
           "attemptKey": "1:p2:2",
           "dice": [1, 3, 5],
-          "hand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+          "hand": {
+            "kind": "MENASHI",
+            "rank": 0,
+            "multiplier": 1
+          },
           "nextRoundState": {
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 250 },
+            "childBets": {
+              "p2": 250
+            },
             "maxRolls": 3,
             "phase": "SETTLED",
             "activeChildIndex": 0,
             "rollsUsed": 0,
-            "parentHand": { "kind": "SHIGORO", "rank": 50, "multiplier": 2 },
-            "childHands": {
-              "p2": { "kind": "MENASHI", "rank": 0, "multiplier": 1 }
+            "parentHand": {
+              "kind": "SHIGORO",
+              "rank": 50,
+              "multiplier": 2
             },
-            "chipDeltas": { "p1": 500, "p2": -500 }
+            "childHands": {
+              "p2": {
+                "kind": "MENASHI",
+                "rank": 0,
+                "multiplier": 1
+              }
+            },
+            "chipDeltas": {
+              "p1": 500,
+              "p2": -500
+            }
           },
           "nextTurnPlayerId": null,
           "settled": true,
-          "chipDeltas": { "p1": 500, "p2": -500 }
+          "chipDeltas": {
+            "p1": 500,
+            "p2": -500
+          }
         }
       }
     }
@@ -928,7 +1276,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -938,7 +1288,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "event": {
         "actorParticipantId": "p1",
@@ -947,21 +1300,36 @@
       "expected": {
         "accepted": true,
         "resolution": {
+          "rollId": "remote:1:p1:0",
           "sessionId": "session-1",
-          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 0 },
+          "attempt": {
+            "roundNo": 1,
+            "actorParticipantId": "p1",
+            "rollIndex": 0
+          },
           "attemptKey": "1:p1:0",
           "dice": [4, 5, 6],
-          "hand": { "kind": "SHIGORO", "rank": 50, "multiplier": 2 },
+          "hand": {
+            "kind": "SHIGORO",
+            "rank": 50,
+            "multiplier": 2
+          },
           "nextRoundState": {
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "CHILD_TURNS",
             "activeChildIndex": 0,
             "rollsUsed": 0,
-            "parentHand": { "kind": "SHIGORO", "rank": 50, "multiplier": 2 },
+            "parentHand": {
+              "kind": "SHIGORO",
+              "rank": 50,
+              "multiplier": 2
+            },
             "childHands": {},
             "chipDeltas": {}
           },
@@ -990,7 +1358,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -1000,7 +1370,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "event": {
         "actorParticipantId": "p1",
@@ -1011,27 +1384,48 @@
       "expected": {
         "accepted": true,
         "resolution": {
+          "rollId": "remote:1:p1:2",
           "sessionId": "session-1",
-          "attempt": { "roundNo": 1, "actorParticipantId": "p1", "rollIndex": 2 },
+          "attempt": {
+            "roundNo": 1,
+            "actorParticipantId": "p1",
+            "rollIndex": 2
+          },
           "attemptKey": "1:p1:2",
           "dice": [1, 4, 6],
-          "hand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+          "hand": {
+            "kind": "MENASHI",
+            "rank": 0,
+            "multiplier": 1
+          },
           "nextRoundState": {
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "SETTLED",
             "activeChildIndex": 0,
             "rollsUsed": 0,
-            "parentHand": { "kind": "MENASHI", "rank": 0, "multiplier": 1 },
+            "parentHand": {
+              "kind": "MENASHI",
+              "rank": 0,
+              "multiplier": 1
+            },
             "childHands": {},
-            "chipDeltas": { "p1": -100, "p2": 100 }
+            "chipDeltas": {
+              "p1": -100,
+              "p2": 100
+            }
           },
           "nextTurnPlayerId": null,
           "settled": true,
-          "chipDeltas": { "p1": -100, "p2": 100 }
+          "chipDeltas": {
+            "p1": -100,
+            "p2": 100
+          }
         },
         "settlementTriggered": true
       }
@@ -1054,7 +1448,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -1064,7 +1460,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "event": {
         "actorParticipantId": "p1",
@@ -1097,7 +1496,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -1107,7 +1508,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",
@@ -1124,7 +1528,10 @@
         "cycleNo": 2,
         "roundNo": 1,
         "parentParticipantId": "p1",
-        "chipDeltas": { "p1": 500, "p2": -500 }
+        "chipDeltas": {
+          "p1": 500,
+          "p2": -500
+        }
       }
     },
     {
@@ -1145,7 +1552,9 @@
             "parentId": "p1",
             "childIds": ["p2"],
             "baseBet": 100,
-            "childBets": { "p2": 100 },
+            "childBets": {
+              "p2": 100
+            },
             "maxRolls": 3,
             "phase": "PARENT_TURN",
             "activeChildIndex": 0,
@@ -1155,7 +1564,10 @@
             "chipDeltas": {}
           }
         },
-        "participantNames": { "p1": "親", "p2": "子A" }
+        "participantNames": {
+          "p1": "親",
+          "p2": "子A"
+        }
       },
       "request": {
         "sessionId": "session-1",

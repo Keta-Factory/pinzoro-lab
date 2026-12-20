@@ -30,10 +30,12 @@ function createMemoryHarness(
     readonly rollDice?: () => DiceRoll | Promise<DiceRoll>;
     readonly persistSettlement?: (record: OnlineChinchiroSettlementRecord) => Promise<void>;
     readonly publishRollCompleted?: (msg: OnlineChinchiroRollCompletedMessage) => Promise<void>;
+    readonly publishRoundSettled?: (msg: OnlineChinchiroRoundSettledMessage) => Promise<void>;
     readonly runSerializedSettlement?: (
       roundNo: number,
       task: () => Promise<void>,
     ) => Promise<void>;
+    readonly skipRoundCountAdvance?: boolean;
   },
 ) {
   let context = initialContext;
@@ -55,6 +57,9 @@ function createMemoryHarness(
     }),
     publishRoundSettled: vi.fn(async (msg) => {
       roundSettledMessages.push(msg);
+      if (options?.publishRoundSettled) {
+        await options.publishRoundSettled(msg);
+      }
     }),
   };
 
@@ -74,7 +79,9 @@ function createMemoryHarness(
     }),
     refreshAfterSettlement: vi.fn(async (roundNo) => {
       refreshedRoundNos.push(roundNo);
-      context = { ...context, roundCount: Math.max(context.roundCount, roundNo) };
+      if (!options?.skipRoundCountAdvance) {
+        context = { ...context, roundCount: Math.max(context.roundCount, roundNo) };
+      }
     }),
   };
 
@@ -146,6 +153,19 @@ function makePlayingContext(
     participantNames: { p1: "親", p2: "子A", p3: "子B" },
     ...overrides,
   };
+}
+
+function makeRollReq(
+  actorParticipantId = "p1",
+  roundNo = 1,
+  rollIndex = 0,
+  attemptKey = `${roundNo}:${actorParticipantId}:${rollIndex}`,
+): OnlineChinchiroRollRequest {
+  return { sessionId: "session-1", roundNo, actorParticipantId, rollIndex, attemptKey };
+}
+
+function makeCommitReq(rollId: string, attemptKey = "1:p1:0", actorParticipantId = "p1") {
+  return { sessionId: "session-1", actorParticipantId, attemptKey, rollId };
 }
 
 function advanceLegacyChinchiroRoll(
@@ -228,6 +248,7 @@ describe("OnlineChinchiroService", () => {
         sessionId: "session-1",
         actorParticipantId: actorId,
         attemptKey,
+        rollId: requested.resolution.rollId,
       });
       expect(committed.accepted).toBe(true);
       if (!committed.accepted) throw new Error("expected accepted commit");
@@ -282,16 +303,15 @@ describe("OnlineChinchiroService", () => {
     expect(rollDice).toHaveBeenCalledTimes(1);
     expect(first.accepted).toBe(true);
     expect(concurrent.accepted).toBe(true);
-    if (first.accepted && concurrent.accepted) {
-      expect(first.idempotentReplay).toBe(false);
-      expect(concurrent.idempotentReplay).toBe(true);
-      expect(concurrent.resolution).toEqual(first.resolution);
-    }
+    if (!first.accepted || !concurrent.accepted) throw new Error("expected accepted rolls");
+    expect(first.idempotentReplay).toBe(false);
+    expect(concurrent.idempotentReplay).toBe(true);
+    expect(concurrent.resolution).toEqual(first.resolution);
 
     const retried = await harness.service.requestRoll(req);
     expect(rollDice).toHaveBeenCalledTimes(1);
     expect(retried.accepted).toBe(true);
-    if (retried.accepted && first.accepted) {
+    if (retried.accepted) {
       expect(retried.idempotentReplay).toBe(true);
       expect(retried.resolution).toEqual(first.resolution);
     }
@@ -300,11 +320,13 @@ describe("OnlineChinchiroService", () => {
       sessionId: "session-1",
       actorParticipantId: "p1",
       attemptKey: "1:p1:0",
+      rollId: first.resolution.rollId,
     });
     const commit2 = await harness.service.commitRoll({
       sessionId: "session-1",
       actorParticipantId: "p1",
       attemptKey: "1:p1:0",
+      rollId: first.resolution.rollId,
     });
     const remoteEcho = await harness.service.applyRemoteRoll({
       actorParticipantId: "p1",
@@ -376,9 +398,8 @@ describe("OnlineChinchiroService", () => {
       attemptKey: "1:p1:0",
     });
     expect(recovered.accepted).toBe(true);
-    if (recovered.accepted) {
-      expect(recovered.resolution.dice).toEqual([4, 5, 6]);
-    }
+    if (!recovered.accepted) throw new Error("expected recovered roll");
+    expect(recovered.resolution.dice).toEqual([4, 5, 6]);
 
     retryHarness.setContext(
       makePlayingContext({
@@ -398,37 +419,44 @@ describe("OnlineChinchiroService", () => {
         sessionId: "session-1",
         actorParticipantId: "p1",
         attemptKey: "1:p1:0",
+        rollId: recovered.resolution.rollId,
       }),
     ).toEqual({ accepted: false, reason: "ROUND_MISMATCH" });
     expect(retryHarness.rollCompletedMessages).toHaveLength(0);
   });
 
-  it("runSerializedSettlementが早期returnまたは例外を起こしてもロックが残留せず再精算できる", async () => {
-    let skipFirst = true;
+  it("runSerializedSettlementが早期returnまたは例外を起こしてもロックが残留せず後続の精算予約を妨げない", async () => {
+    let mode: "skip" | "throw" | "run" = "skip";
     const harness = createMemoryHarness(makePlayingContext({ isHost: true }), {
       rollDice: () => [1, 1, 1],
       runSerializedSettlement: async (_roundNo, task) => {
-        if (skipFirst) {
-          skipFirst = false;
+        if (mode === "skip") {
+          mode = "throw";
           return;
+        }
+        if (mode === "throw") {
+          mode = "run";
+          throw new Error("runner boom");
         }
         await task();
       },
     });
 
-    await harness.service.requestRoll({
-      sessionId: "session-1",
+    const req = await harness.service.requestRoll(makeRollReq());
+    if (!req.accepted) throw new Error("expected accepted");
+    await harness.service.commitRoll(makeCommitReq(req.resolution.rollId));
+    await harness.flushSettlements();
+    expect(harness.persistedSettlements).toHaveLength(0);
+
+    harness.setContext(makePlayingContext({ isHost: true }));
+    await harness.service.applyRemoteRoll({
+      actorParticipantId: "p1",
       roundNo: 1,
-      actorParticipantId: "p1",
       rollIndex: 0,
-      attemptKey: "1:p1:0",
-    });
-    await harness.service.commitRoll({
-      sessionId: "session-1",
-      actorParticipantId: "p1",
-      attemptKey: "1:p1:0",
+      dice: [1, 1, 1],
     });
     await harness.flushSettlements();
+    expect(harness.settlementErrors).toEqual(["runner boom"]);
     expect(harness.persistedSettlements).toHaveLength(0);
 
     harness.setContext(makePlayingContext({ isHost: true }));
@@ -439,10 +467,7 @@ describe("OnlineChinchiroService", () => {
       dice: [1, 1, 1],
     });
     await harness.flushSettlements();
-    expect(retryRemote.accepted).toBe(true);
-    if (retryRemote.accepted) {
-      expect(retryRemote.settlementTriggered).toBe(true);
-    }
+    expect(retryRemote.accepted && retryRemote.settlementTriggered).toBe(true);
     expect(harness.persistedSettlements).toHaveLength(1);
   });
 
@@ -457,18 +482,9 @@ describe("OnlineChinchiroService", () => {
       },
     });
 
-    await harness.service.requestRoll({
-      sessionId: "session-1",
-      roundNo: 1,
-      actorParticipantId: "p1",
-      rollIndex: 0,
-      attemptKey: "1:p1:0",
-    });
-    const committed = await harness.service.commitRoll({
-      sessionId: "session-1",
-      actorParticipantId: "p1",
-      attemptKey: "1:p1:0",
-    });
+    const req = await harness.service.requestRoll(makeRollReq());
+    if (!req.accepted) throw new Error("expected accepted");
+    const committed = await harness.service.commitRoll(makeCommitReq(req.resolution.rollId));
     await harness.flushSettlements();
 
     expect(committed.accepted).toBe(true);
@@ -478,43 +494,182 @@ describe("OnlineChinchiroService", () => {
     expect(harness.roundSettledMessages).toHaveLength(0);
   });
 
-  it("未精算局からresetPending（ゲーム切替・再配札）後に同一roundNoで再開しても同一attemptKeyで再度ロールできる", async () => {
+  it("resetPending後に同一roundNo・attemptKeyで再開しても旧局rollIdの確定は拒否し新局rollIdは確定できる", async () => {
+    let drawCount = 0;
     const harness = createMemoryHarness(makePlayingContext({ isHost: true }), {
-      rollDice: () => [1, 4, 6],
+      rollDice: () => (drawCount++ === 0 ? [4, 5, 6] : [1, 1, 1]),
     });
 
-    const firstReq = await harness.service.requestRoll({
-      sessionId: "session-1",
-      roundNo: 1,
-      actorParticipantId: "p1",
-      rollIndex: 0,
-      attemptKey: "1:p1:0",
-    });
-    expect(firstReq.accepted).toBe(true);
-    const firstCommit = await harness.service.commitRoll({
-      sessionId: "session-1",
-      actorParticipantId: "p1",
-      attemptKey: "1:p1:0",
-    });
-    expect(firstCommit.accepted).toBe(true);
-    expect(harness.getContext().activeRound?.state.rollsUsed).toBe(1);
+    const oldReq = await harness.service.requestRoll(makeRollReq());
+    if (!oldReq.accepted) throw new Error("expected oldReq accepted");
 
     harness.service.resetPending();
     harness.setContext(makePlayingContext({ isHost: true }));
 
-    const restartedReq = await harness.service.requestRoll({
-      sessionId: "session-1",
+    const newReq = await harness.service.requestRoll(makeRollReq());
+    if (!newReq.accepted) throw new Error("expected newReq accepted");
+    expect(newReq.resolution.rollId).not.toBe(oldReq.resolution.rollId);
+
+    expect(await harness.service.commitRoll(makeCommitReq(oldReq.resolution.rollId))).toEqual({
+      accepted: false,
+      reason: "ROLL_ID_MISMATCH",
+    });
+    expect(harness.getContext().activeRound?.state.phase).toBe("PARENT_TURN");
+
+    const validCommit = await harness.service.commitRoll(makeCommitReq(newReq.resolution.rollId));
+    expect(validCommit.accepted && validCommit.resolution.dice).toEqual([1, 1, 1]);
+  });
+
+  it("非正規のattemptKey（先頭ゼロ付き等）は要求・確定ともにINVALID_ATTEMPT_KEYで拒否する", async () => {
+    const harness = createMemoryHarness(makePlayingContext({ isHost: true }), {
+      rollDice: () => [4, 5, 6],
+    });
+    expect(await harness.service.requestRoll(makeRollReq("p1", 1, 0, "01:p1:0"))).toEqual({
+      accepted: false,
+      reason: "INVALID_ATTEMPT_KEY",
+    });
+
+    const validReq = await harness.service.requestRoll(makeRollReq());
+    if (!validReq.accepted) throw new Error("expected validReq");
+    expect(
+      await harness.service.commitRoll(makeCommitReq(validReq.resolution.rollId, "01:p1:0")),
+    ).toEqual({ accepted: false, reason: "INVALID_ATTEMPT_KEY" });
+  });
+
+  it("遅延した旧局の精算タスクはresetPending後の同一roundNo新局で旧収支を保存せず新局ロックも解除しない", async () => {
+    const queuedRunners: Array<() => Promise<void>> = [];
+    let rollTurn = 0;
+    const harness = createMemoryHarness(makePlayingContext({ isHost: true }), {
+      rollDice: () => (rollTurn++ === 0 ? [1, 1, 1] : [1, 2, 3]),
+      runSerializedSettlement: (_roundNo, task) =>
+        new Promise<void>((resolve) => {
+          queuedRunners.push(async () => {
+            try {
+              await task();
+            } finally {
+              resolve();
+            }
+          });
+        }),
+    });
+
+    const oldReq = await harness.service.requestRoll(makeRollReq());
+    if (!oldReq.accepted) throw new Error("expected oldReq");
+    const oldCommit = await harness.service.commitRoll(makeCommitReq(oldReq.resolution.rollId));
+    expect(oldCommit.accepted && oldCommit.settlementTriggered).toBe(true);
+    expect(queuedRunners).toHaveLength(1);
+
+    harness.service.resetPending();
+    harness.setContext(makePlayingContext({ isHost: true }));
+
+    const newReq = await harness.service.requestRoll(makeRollReq());
+    if (!newReq.accepted) throw new Error("expected newReq");
+    const newCommit = await harness.service.commitRoll(makeCommitReq(newReq.resolution.rollId));
+    expect(newCommit.accepted && newCommit.settlementTriggered).toBe(true);
+    expect(queuedRunners).toHaveLength(2);
+
+    await queuedRunners[0]?.();
+    expect(harness.persistedSettlements).toHaveLength(0);
+
+    const newSettledContext = harness.getContext();
+    harness.setContext(makePlayingContext({ isHost: true }));
+    const dupSameEpoch = await harness.service.applyRemoteRoll({
+      actorParticipantId: "p1",
       roundNo: 1,
-      actorParticipantId: "p1",
       rollIndex: 0,
-      attemptKey: "1:p1:0",
+      dice: [1, 2, 3],
     });
-    expect(restartedReq.accepted).toBe(true);
-    const restartedCommit = await harness.service.commitRoll({
+    expect(dupSameEpoch.accepted && dupSameEpoch.settlementTriggered).toBe(false);
+    expect(queuedRunners).toHaveLength(2);
+    harness.setContext(newSettledContext);
+
+    await queuedRunners[1]?.();
+    expect(harness.persistedSettlements).toEqual([
+      {
+        sessionId: "session-1",
+        gameType: "chinchiro",
+        cycleNo: 1,
+        roundNo: 1,
+        parentParticipantId: "p1",
+        chipDeltas: { p1: -400, p2: 200, p3: 200 },
+      },
+    ]);
+  });
+
+  it("ensureSettlementPersistedは未完了マーカー復旧と未保存終局を同一ポートで保存し通知失敗時も再同期を継続する", async () => {
+    const harness = createMemoryHarness(
+      makePlayingContext({
+        isHost: true,
+        activeRound: {
+          roundNo: 2,
+          cycleNo: 1,
+          state: {
+            ...createChinchiroRound({ parentId: "p1", childIds: ["p2", "p3"], baseBet: 100 }),
+            phase: "SETTLED",
+            parentHand: { kind: "PINZORO", rank: 100, multiplier: 5 },
+            chipDeltas: { p1: 1000, p2: -500, p3: -500 },
+          },
+        },
+      }),
+      {
+        publishRoundSettled: async () => {
+          throw new Error("settled broadcast failed");
+        },
+      },
+    );
+
+    const res = await harness.service.ensureSettlementPersisted?.({
       sessionId: "session-1",
-      actorParticipantId: "p1",
-      attemptKey: "1:p1:0",
+      targetRoundNo: 2,
+      pendingSettlement: {
+        sessionId: "session-1",
+        roundNo: 1,
+        cycleNo: 1,
+        parentParticipantId: "p1",
+        chipDeltas: { p1: 200, p2: -100, p3: -100 },
+      },
     });
-    expect(restartedCommit.accepted).toBe(true);
+    expect(res).toEqual({ persisted: true });
+    expect(harness.persistedSettlements).toHaveLength(2);
+    expect(harness.persistedSettlements[0]?.roundNo).toBe(1);
+    expect(harness.persistedSettlements[1]?.roundNo).toBe(2);
+    expect(harness.refreshedRoundNos).toEqual([1, 2]);
+    expect(harness.broadcastErrors).toEqual([
+      "settled broadcast failed",
+      "settled broadcast failed",
+    ]);
+
+    const sameRoundHarness = createMemoryHarness(
+      makePlayingContext({
+        isHost: true,
+        activeRound: {
+          roundNo: 1,
+          cycleNo: 1,
+          state: {
+            ...createChinchiroRound({ parentId: "p1", childIds: ["p2", "p3"], baseBet: 100 }),
+            phase: "SETTLED",
+            parentHand: { kind: "PINZORO", rank: 100, multiplier: 5 },
+            chipDeltas: { p1: 1000, p2: -500, p3: -500 },
+          },
+        },
+      }),
+      { skipRoundCountAdvance: true },
+    );
+    expect(
+      await sameRoundHarness.service.ensureSettlementPersisted?.({
+        sessionId: "session-1",
+        targetRoundNo: 1,
+        pendingSettlement: {
+          sessionId: "session-1",
+          roundNo: 1,
+          cycleNo: 1,
+          parentParticipantId: "p1",
+          chipDeltas: { p1: 1000, p2: -500, p3: -500 },
+        },
+      }),
+    ).toEqual({ persisted: true });
+    expect(sameRoundHarness.getContext().roundCount).toBe(0);
+    expect(sameRoundHarness.persistedSettlements).toHaveLength(1);
+    expect(sameRoundHarness.roundSettledMessages).toHaveLength(1);
   });
 });

@@ -25,6 +25,7 @@ function makeSnap(overrides?: Partial<RoomSnapshot>): RoomSnapshot {
         maxRolls: 3,
         allowVita: false,
         vitaTriggerRate: 0,
+        presentationFrequency: "normal",
         chipTheme: "classic",
         activeRoundLineup: null,
         pendingSettlement: null,

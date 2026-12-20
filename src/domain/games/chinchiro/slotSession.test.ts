@@ -207,7 +207,7 @@ describe("slotSession vita integration, settings consistency, and round settleme
   it("ビタ有効時はvitaTriggerRate=0.2や0を渡しても二重抽選・40%上限を適用せず111で50%発動する", () => {
     const diceToRng = (d: DiceRoll) => [(d[0] - 0.5) / 6, (d[1] - 0.5) / 6, (d[2] - 0.5) / 6];
     for (const rate of [0, 0.2] as const) {
-      const triggerSeq = [...diceToRng([1, 1, 1]), 0.99, 0.05, 0.499];
+      const triggerSeq = [...diceToRng([1, 1, 1]), 0.99, 0.499];
       let idx = 0;
       const triggered = runSpin(
         { allowVita: true, vitaTriggerRate: rate },
@@ -221,7 +221,7 @@ describe("slotSession vita integration, settings consistency, and round settleme
       expect(triggered.finalDice).toEqual([1, 1, 1]);
     }
 
-    const blockedSeq = [...diceToRng([1, 1, 1]), 0.99, 0.05, 0.5];
+    const blockedSeq = [...diceToRng([1, 1, 1]), 0.99, 0.5];
     let idx2 = 0;
     const blocked = runSpin(
       { allowVita: true, vitaTriggerRate: 1 },
@@ -235,13 +235,16 @@ describe("slotSession vita integration, settings consistency, and round settleme
 
   it("after_second_stop開始の赤→虹→VIPとビタ有効時に全CUT_IN・REACH_ALERT・VITA_CHANCEが順に発行される", () => {
     const config: SlotSpinConfig = { allowVita: true };
-    const seq = [0.05, 0.05, 0.05, 0.99, 0.8, 0.8, 0.2];
-    let idx = 0;
+    const gameSeq = [0.05, 0.05, 0.05, 0.99, 0.1];
+    const presSeq = [0.8, 0.8, 0.2];
+    let gIdx = 0;
+    let pIdx = 0;
     const started = transitionSlotSpin(
       createInitialSlotSpinState(),
       { type: "SPIN_START" },
       config,
-      () => seq[idx++] ?? 0.1,
+      () => gameSeq[gIdx++] ?? 0.1,
+      () => presSeq[pIdx++] ?? 0.1,
     );
     expect(started.emittedCues).toEqual([]);
     const first = transitionSlotSpin(started.state, { type: "REEL_STOP", reelIndex: 0 }, config);
@@ -276,13 +279,14 @@ describe("slotSession vita integration, settings consistency, and round settleme
 
   it("2本停止ビタ有効中のpreserve_stopped再回転でもvita状態が解除されず最終ビタ判定が維持される", () => {
     const config: SlotSpinConfig = { allowVita: true };
-    const seq = [0.05, 0.05, 0.05, 0.99, 0.01, 0.1];
+    const seq = [0.05, 0.05, 0.05, 0.99, 0.1];
     let idx = 0;
     let state = transitionSlotSpin(
       createInitialSlotSpinState(),
       { type: "SPIN_START" },
       config,
       () => seq[idx++] ?? 0.99,
+      () => 0.01,
     ).state;
     state = transitionSlotSpin(state, { type: "REEL_STOP", reelIndex: 0 }, config).state;
     state = transitionSlotSpin(state, { type: "REEL_STOP", reelIndex: 1 }, config).state;
@@ -314,7 +318,13 @@ describe("slotSession vita integration, settings consistency, and round settleme
         phase: "spinning",
         internalDice: dice,
         internalHand: hand,
-        presentationPlan: { freeze: null, cutin: EMPTY_CUTIN_PLAN, vitaPlanned: true },
+        presentationPlan: {
+          frequency: "normal",
+          freezeExempt: false,
+          freeze: null,
+          cutin: EMPTY_CUTIN_PLAN,
+          vitaPlanned: true,
+        },
         plannedSequence: dice,
         stoppedReels: [dice[0], null, null],
         stopOrder: [0],
@@ -474,13 +484,14 @@ describe("slotSession vita integration, settings consistency, and round settleme
       expect(state.finalHand).toEqual(evaluateHand([4, 5, 6]));
     }
 
-    const seq = [0.01, 0.1, 0.1, 0.5];
-    let idx = 0;
+    const presSeq = [0.1, 0.1, 0.5];
+    let presIdx = 0;
     const freezeStart = transitionSlotSpin(
       createInitialSlotSpinState(),
       { type: "SPIN_START", predeterminedDice: [1, 1, 1] },
       { allowVita: false, vitaTriggerRate: 0 },
-      () => seq[idx++] ?? 0.99,
+      () => 0.01,
+      () => presSeq[presIdx++] ?? 0.99,
     );
     expect(freezeStart.state.freeze.triggered).toBe(true);
     expect(freezeStart.state.internalDice).toEqual([1, 1, 1]);

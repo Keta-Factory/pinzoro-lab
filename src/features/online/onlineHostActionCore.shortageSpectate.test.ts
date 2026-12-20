@@ -65,6 +65,7 @@ function createFourPlayerSnapshot(options?: {
         maxRolls: 3,
         allowVita: false,
         vitaTriggerRate: 0,
+        presentationFrequency: "normal",
         chipTheme: "classic",
         activeRoundLineup: options?.activeRoundLineup ?? null,
         pendingSettlement: options?.pendingSettlement ?? null,

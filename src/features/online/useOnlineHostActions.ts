@@ -10,6 +10,7 @@ import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync
 import type { QueuedBlackjackAction } from "@/domain/session/onlineBlackjackQueue";
 import type { PendingOnlineRoundStart } from "@/domain/session/onlineRoundStartEvent";
 import { createOnlineHostActionCore } from "@/features/online/onlineHostActionCore";
+import type { ChinchiroHostSettlementAuthority } from "@/features/online/onlineHostSettlement";
 import {
   type RoomSnapshot,
   supabaseSessionRepository,
@@ -33,6 +34,7 @@ interface UseOnlineHostActionsInput {
   readonly updateTrackedRound: (nextRound: TrackedActiveRound | null) => void;
   readonly setLastEventText: (text: string) => void;
   readonly setError: (message: string | null) => void;
+  readonly ensureChinchiroSettlementPersisted?: ChinchiroHostSettlementAuthority;
 }
 
 export function useOnlineHostActions(input: UseOnlineHostActionsInput) {
@@ -51,6 +53,7 @@ export function useOnlineHostActions(input: UseOnlineHostActionsInput) {
     updateTrackedRound,
     setLastEventText,
     setError,
+    ensureChinchiroSettlementPersisted,
   } = input;
 
   const [isSettling, setIsSettling] = useState(false);
@@ -112,6 +115,7 @@ export function useOnlineHostActions(input: UseOnlineHostActionsInput) {
         setLastEventText,
         setError,
         repository: supabaseSessionRepository,
+        ensureChinchiroSettlementPersisted,
       }),
     [
       sessionId,
@@ -129,6 +133,7 @@ export function useOnlineHostActions(input: UseOnlineHostActionsInput) {
       updateTrackedRound,
       setLastEventText,
       setError,
+      ensureChinchiroSettlementPersisted,
     ],
   );
 

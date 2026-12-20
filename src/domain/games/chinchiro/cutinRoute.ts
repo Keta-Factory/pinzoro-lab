@@ -6,7 +6,6 @@ import type {
   CutinTiming,
 } from "@/domain/games/chinchiro/cutin.data";
 import {
-  BANNER_STACK_DOUBLE_RATE,
   CUTIN_EARLY_ROUTE_IDS,
   CUTIN_RED_ONWARD_ROUTE_IDS,
   CUTIN_ROUTE_BASE_PERCENT,
@@ -19,6 +18,12 @@ import {
   SINGLE_ROUTE_TIMING_WEIGHTS,
 } from "@/domain/games/chinchiro/cutinRoute.data";
 import { generateCutinStackPlacements } from "@/domain/games/chinchiro/cutinStack";
+import {
+  BANNER_STACK_DOUBLE_RATE_BY_FREQUENCY,
+  DEFAULT_PRESENTATION_FREQUENCY,
+  HIGH_FREQUENCY_NONE_RETENTION,
+  type PresentationFrequency,
+} from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { Rng } from "@/domain/games/chinchiro/probability";
 import type { ChinchiroHand } from "@/domain/games/chinchiro/rules";
 
@@ -78,7 +83,30 @@ function buildDirectRouteProbabilities(col: 1 | 2 | 3): Readonly<Record<CutinRou
   return result;
 }
 
-const ROUTE_PROBABILITIES_BY_CATEGORY: Readonly<
+function buildHighFrequencyRouteProbabilities(
+  base: Readonly<Record<CutinRouteId, number>>,
+): Readonly<Record<CutinRouteId, number>> {
+  const result = {} as Record<CutinRouteId, number>;
+  const baseNone = base.none;
+  const nextNone = baseNone * HIGH_FREQUENCY_NONE_RETENTION;
+  const baseActiveSum = 1 - baseNone;
+  const scale = baseActiveSum > 0 ? (1 - nextNone) / baseActiveSum : 0;
+
+  for (const route of CUTIN_ROUTE_IDS) {
+    result[route] = route === "none" ? nextNone : base[route] * scale;
+  }
+  return result;
+}
+
+function buildNoneRouteProbabilities(): Readonly<Record<CutinRouteId, number>> {
+  const result = {} as Record<CutinRouteId, number>;
+  for (const route of CUTIN_ROUTE_IDS) {
+    result[route] = route === "none" ? 1 : 0;
+  }
+  return result;
+}
+
+const NORMAL_ROUTE_PROBABILITIES_BY_CATEGORY: Readonly<
   Record<CutinInternalCategory, Readonly<Record<CutinRouteId, number>>>
 > = {
   high: buildNonFreezeHighRouteProbabilities(),
@@ -86,6 +114,18 @@ const ROUTE_PROBABILITIES_BY_CATEGORY: Readonly<
   menashi: buildDirectRouteProbabilities(CATEGORY_COLUMN_INDEX.menashi),
   hifumi: buildDirectRouteProbabilities(CATEGORY_COLUMN_INDEX.hifumi),
 };
+
+const HIGH_ROUTE_PROBABILITIES_BY_CATEGORY: Readonly<
+  Record<CutinInternalCategory, Readonly<Record<CutinRouteId, number>>>
+> = {
+  high: buildHighFrequencyRouteProbabilities(NORMAL_ROUTE_PROBABILITIES_BY_CATEGORY.high),
+  point: buildHighFrequencyRouteProbabilities(NORMAL_ROUTE_PROBABILITIES_BY_CATEGORY.point),
+  menashi: buildHighFrequencyRouteProbabilities(NORMAL_ROUTE_PROBABILITIES_BY_CATEGORY.menashi),
+  hifumi: buildHighFrequencyRouteProbabilities(NORMAL_ROUTE_PROBABILITIES_BY_CATEGORY.hifumi),
+};
+
+const NONE_ROUTE_PROBABILITIES: Readonly<Record<CutinRouteId, number>> =
+  buildNoneRouteProbabilities();
 
 export function classifyCutinInternalCategory(hand: ChinchiroHand): CutinInternalCategory {
   if (hand.kind === "PINZORO" || hand.kind === "ARASHI" || hand.kind === "SHIGORO") {
@@ -98,12 +138,20 @@ export function classifyCutinInternalCategory(hand: ChinchiroHand): CutinInterna
 
 export function getCutinRouteProbabilities(
   category: CutinInternalCategory,
+  frequency: PresentationFrequency = DEFAULT_PRESENTATION_FREQUENCY,
 ): Readonly<Record<CutinRouteId, number>> {
-  return ROUTE_PROBABILITIES_BY_CATEGORY[category];
+  if (frequency === "none") return NONE_ROUTE_PROBABILITIES;
+  if (frequency === "high") return HIGH_ROUTE_PROBABILITIES_BY_CATEGORY[category];
+  return NORMAL_ROUTE_PROBABILITIES_BY_CATEGORY[category];
 }
 
-export function rollCutinRoute(hand: ChinchiroHand, rng: Rng = Math.random): CutinRouteId {
-  const probs = getCutinRouteProbabilities(classifyCutinInternalCategory(hand));
+export function rollCutinRoute(
+  hand: ChinchiroHand,
+  rng: Rng = Math.random,
+  frequency: PresentationFrequency = DEFAULT_PRESENTATION_FREQUENCY,
+): CutinRouteId {
+  if (frequency === "none") return "none";
+  const probs = getCutinRouteProbabilities(classifyCutinInternalCategory(hand), frequency);
   const raw = rng();
   const draw = Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0;
   let cumulative = 0;
@@ -165,13 +213,15 @@ function buildCutinTrigger(
 
 function resolveOptionalStackKinds(
   kind: "blue" | "green" | "yellow" | "red",
+  frequency: PresentationFrequency,
   rng: Rng,
 ): readonly CutinKind[] {
-  return rng() < BANNER_STACK_DOUBLE_RATE ? [kind, kind] : [kind];
+  return rng() < BANNER_STACK_DOUBLE_RATE_BY_FREQUENCY[frequency] ? [kind, kind] : [kind];
 }
 
 function buildRedChainPlan(
   route: "red_stop" | "red_rainbow_stop" | "red_rainbow_vip",
+  frequency: PresentationFrequency,
   usedMessages: Set<string>,
   rng: Rng,
 ): ScheduledCutinPlan {
@@ -183,7 +233,7 @@ function buildRedChainPlan(
   };
 
   if (route === "red_stop") {
-    const kinds = resolveOptionalStackKinds("red", rng);
+    const kinds = resolveOptionalStackKinds("red", frequency, rng);
     const stepMode: CutinStepMode = kinds.length > 1 && rng() < 0.5 ? "tap" : "auto";
     buckets[startTiming].push(buildCutinTrigger(startTiming, kinds, stepMode, usedMessages, rng));
     return { route, startTiming, cuesByTiming: buckets };
@@ -240,14 +290,15 @@ export function buildCutinPlanForSpin(
   internalHand: ChinchiroHand,
   freezePlanned: boolean,
   rng: Rng = Math.random,
+  frequency: PresentationFrequency = DEFAULT_PRESENTATION_FREQUENCY,
 ): ScheduledCutinPlan {
-  if (freezePlanned) return EMPTY_CUTIN_PLAN;
-  const route = rollCutinRoute(internalHand, rng);
+  if (freezePlanned || frequency === "none") return EMPTY_CUTIN_PLAN;
+  const route = rollCutinRoute(internalHand, rng, frequency);
   if (route === "none") return EMPTY_CUTIN_PLAN;
 
   const usedMessages = new Set<string>();
   if (route === "red_stop" || route === "red_rainbow_stop" || route === "red_rainbow_vip") {
-    return buildRedChainPlan(route, usedMessages, rng);
+    return buildRedChainPlan(route, frequency, usedMessages, rng);
   }
 
   const startTiming = pickWeightedTiming(SINGLE_ROUTE_TIMING_WEIGHTS, rng);
@@ -258,7 +309,7 @@ export function buildCutinPlanForSpin(
   };
 
   if (route === "blue" || route === "green" || route === "yellow") {
-    const kinds = resolveOptionalStackKinds(route, rng);
+    const kinds = resolveOptionalStackKinds(route, frequency, rng);
     const stepMode: CutinStepMode = kinds.length > 1 && rng() < 0.5 ? "tap" : "auto";
     buckets[startTiming].push(buildCutinTrigger(startTiming, kinds, stepMode, usedMessages, rng));
   } else {

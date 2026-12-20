@@ -127,3 +127,13 @@ export function shouldAcceptAuthoritativeRollResult(input: AuthoritativeRollGuar
     input.responseAttemptKey === input.expectedAttemptKey
   );
 }
+
+export function shouldPlayCommittedWinSound(
+  spinState: SlotSpinState,
+  isResultCommitted: boolean,
+): boolean {
+  if (!isResultCommitted || spinState.phase !== "completed" || spinState.finalHand === null) {
+    return false;
+  }
+  return spinState.freeze.triggered || spinState.finalHand.rank >= 11;
+}

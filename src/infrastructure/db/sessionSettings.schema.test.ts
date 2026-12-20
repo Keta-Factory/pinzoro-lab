@@ -13,12 +13,22 @@ describe("parseSessionSettings", () => {
       maxRolls: 3,
       allowVita: false,
       vitaTriggerRate: 0.15,
+      presentationFrequency: "normal",
       chipTheme: "classic",
     });
   });
 
-  it("gameTypeにblackjackを指定してパースできる", () => {
+  it("gameTypeとpresentationFrequencyの正当値をパースできる", () => {
     expect(parseSessionSettings({ gameType: "blackjack" }).gameType).toBe("blackjack");
+    expect(parseSessionSettings({ presentationFrequency: "high" }).presentationFrequency).toBe(
+      "high",
+    );
+    expect(parseSessionSettings({ presentationFrequency: "normal" }).presentationFrequency).toBe(
+      "normal",
+    );
+    expect(parseSessionSettings({ presentationFrequency: "none" }).presentationFrequency).toBe(
+      "none",
+    );
   });
 
   it("不正なベット額や確率値・未対応ゲーム種別で例外を送出する", () => {
@@ -26,10 +36,56 @@ describe("parseSessionSettings", () => {
     expect(() => parseSessionSettings({ baseBet: "100" })).toThrow();
     expect(() => parseSessionSettings({ vitaTriggerRate: 1.5 })).toThrow();
     expect(() => parseSessionSettings({ gameType: "poker" })).toThrow();
+    expect(() => parseSessionSettings({ baseBet: 0, presentationFrequency: "turbo" })).toThrow();
+  });
+
+  it("未知・不正なpresentationFrequencyのみnormalへフォールバックし他の設定や精算状態を保持する", () => {
+    const lineup = {
+      roundNo: 2,
+      cycleNo: 1,
+      gameType: "chinchiro" as const,
+      parentId: "p1",
+      childIds: ["p2"],
+      baseBet: 250,
+    };
+    const pending = {
+      roundNo: 2,
+      cycleNo: 1,
+      gameType: "chinchiro" as const,
+      parentParticipantId: "p1",
+      chipDeltas: { p1: 250, p2: -250 },
+      appliedParticipantIds: ["p1"],
+    };
+    for (const invalidFrequency of ["turbo", "", null, 123, { mode: "high" }, undefined]) {
+      const parsed = parseSessionSettings({
+        baseBet: 250,
+        activeRoundLineup: lineup,
+        pendingSettlement: pending,
+        shortageSpectatorIds: ["p3"],
+        presentationFrequency: invalidFrequency,
+      });
+      expect(parsed.presentationFrequency).toBe("normal");
+      expect(parsed.baseBet).toBe(250);
+      expect(parsed.activeRoundLineup).toEqual(lineup);
+      expect(parsed.pendingSettlement).toEqual(pending);
+      expect(parsed.shortageSpectatorIds).toEqual(["p3"]);
+    }
+    expect(() =>
+      parseSessionSettings({
+        pendingSettlement: { ...pending, roundNo: 0 },
+        presentationFrequency: "turbo",
+      }),
+    ).toThrow();
   });
 
   it("safeParseSessionSettingsは壊れた設定でも例外を出さずデフォルトへフォールバックする", () => {
     expect(safeParseSessionSettings({ baseBet: 250 }).baseBet).toBe(250);
+    expect(safeParseSessionSettings({ presentationFrequency: "high" }).presentationFrequency).toBe(
+      "high",
+    );
+    const partial = safeParseSessionSettings({ baseBet: 250, presentationFrequency: "invalid" });
+    expect(partial.baseBet).toBe(250);
+    expect(partial.presentationFrequency).toBe("normal");
     expect(safeParseSessionSettings({ baseBet: 0 })).toEqual(parseSessionSettings({}));
     expect(safeParseSessionSettings("broken")).toEqual(parseSessionSettings({}));
     expect(safeParseSessionSettings(null)).toEqual(parseSessionSettings({}));

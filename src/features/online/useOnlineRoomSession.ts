@@ -95,7 +95,7 @@ interface OnlineRoomSessionState {
   continueWithShortageSpectators(): Promise<void>;
   switchGame(gameType: GameType): Promise<void>;
   requestChinchiroRoll(attemptKey: string): Promise<AuthoritativeChinchiroRoll | null>;
-  commitChinchiroRoll(attemptKey: string): Promise<boolean>;
+  commitChinchiroRoll(attemptKey: string, rollId: string): Promise<boolean>;
   submitBlackjackAction(action: BlackjackAction): boolean;
   addChips(participantId: string, amount: number): Promise<void>;
   finishGame(): Promise<void>;
@@ -301,6 +301,29 @@ export function useOnlineRoomSession(sessionId: string): OnlineRoomSessionState 
     return run;
   }, [awaitSupersededRefresh, commitLoadedSnapshot, sessionId]);
 
+  const ensureChinchiroSettlementPersisted = useCallback(
+    async (input: {
+      readonly targetRoundNo: number;
+      readonly pendingSettlement?: {
+        readonly sessionId: string;
+        readonly roundNo: number;
+        readonly cycleNo: number;
+        readonly parentParticipantId: string;
+        readonly chipDeltas: Readonly<Record<string, number>>;
+      } | null;
+    }) => {
+      const bridge = chinchiroBridgeRef.current;
+      if (!bridge) {
+        return {
+          persisted: false,
+          message: "オンラインチンチロの精算管理が未初期化のため保存を遮断しました",
+        };
+      }
+      return bridge.ensureRoundSettlementPersisted(input);
+    },
+    [],
+  );
+
   const hostActions = useOnlineHostActions({
     sessionId,
     isHostRef,
@@ -316,6 +339,7 @@ export function useOnlineRoomSession(sessionId: string): OnlineRoomSessionState 
     updateTrackedRound,
     setLastEventText,
     setError,
+    ensureChinchiroSettlementPersisted,
   });
 
   const chinchiroBridge = useMemo(
@@ -539,7 +563,8 @@ export function useOnlineRoomSession(sessionId: string): OnlineRoomSessionState 
   );
 
   const commitChinchiroRoll = useCallback(
-    (attemptKey: string): Promise<boolean> => chinchiroBridge.commitMyRoll(attemptKey),
+    (attemptKey: string, rollId: string): Promise<boolean> =>
+      chinchiroBridge.commitMyRoll(attemptKey, rollId),
     [chinchiroBridge],
   );
 

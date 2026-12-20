@@ -78,12 +78,14 @@ function runCompleteSpin(
   config: SlotSpinConfig,
   rng: Rng,
   manualOrder: readonly (0 | 1 | 2)[],
+  presentationRng?: Rng,
 ): { readonly state: SlotSpinState; readonly thirdStopEmittedFreeze: boolean } {
   const started = transitionSlotSpin(
     createInitialSlotSpinState(),
     { type: "SPIN_START" },
     config,
     rng,
+    presentationRng,
   );
   if (started.state.freeze.triggered) {
     return runStopPass(started.state, config, rng, false, [0, 1, 2]);
@@ -250,10 +252,13 @@ describe("freeze integration, cutin suppression, vita exemption, and Monte Carlo
     ];
 
     for (const { u, expected } of timings) {
-      const seq = [0.2, 0.2, 0.2, 0.01, 0.1, u, 0.99];
-      let idx = 0;
-      const rng: Rng = () => seq[idx++] ?? 0.99;
-      const { state } = runCompleteSpin(config, rng, [2, 0, 1]);
+      const gameSeq = [0.2, 0.2, 0.2, 0.01];
+      const presSeq = [0.1, u, 0.99];
+      let gIdx = 0;
+      let pIdx = 0;
+      const rng: Rng = () => gameSeq[gIdx++] ?? 0.99;
+      const presRng: Rng = () => presSeq[pIdx++] ?? 0.99;
+      const { state } = runCompleteSpin(config, rng, [2, 0, 1], presRng);
 
       expect(state.phase).toBe("completed");
       expect(state.internalDice).toEqual([2, 2, 2]);
@@ -273,13 +278,16 @@ describe("freeze integration, cutin suppression, vita exemption, and Monte Carlo
 
   it("REEL_RESPINのfreeze_overrideは未発動時と別出目指定を拒否し、発動済みの一致ゾロ目のみ再回転できる", () => {
     const config: SlotSpinConfig = { allowVita: true };
-    const seq = [0.2, 0.2, 0.2, 0.99, 0.8, 0.8, 0.2];
-    let idx = 0;
+    const gameSeq = [0.2, 0.2, 0.2, 0.99, 0.1];
+    const presSeq = [0.8, 0.8, 0.2];
+    let gIdx = 0;
+    let pIdx = 0;
     const started = transitionSlotSpin(
       createInitialSlotSpinState(),
       { type: "SPIN_START" },
       config,
-      () => seq[idx++] ?? 0.1,
+      () => gameSeq[gIdx++] ?? 0.1,
+      () => presSeq[pIdx++] ?? 0.1,
     );
     const untriggeredTripleState = transitionSlotSpin(
       started.state,

@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  DEFAULT_PRESENTATION_FREQUENCY,
+  PRESENTATION_FREQUENCY_VALUES,
+} from "@/domain/games/chinchiro/presentationFrequency.data";
 
 const ActiveRoundLineupSchema = z.object({
   roundNo: z.number().int().min(1),
@@ -30,6 +34,9 @@ const SessionSettingsSchema = z.object({
   maxRolls: z.number().int().min(1).max(5).default(3),
   allowVita: z.boolean().default(false),
   vitaTriggerRate: z.number().min(0).max(1).default(0.15),
+  presentationFrequency: z
+    .enum(PRESENTATION_FREQUENCY_VALUES)
+    .catch(DEFAULT_PRESENTATION_FREQUENCY),
   chipTheme: z.enum(["classic"]).default("classic"),
   activeRoundLineup: ActiveRoundLineupSchema.nullable().optional(),
   pendingSettlement: PendingSettlementSchema.nullable().optional(),

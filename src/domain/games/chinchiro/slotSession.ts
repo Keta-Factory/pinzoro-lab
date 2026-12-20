@@ -10,16 +10,22 @@ import {
   type ScheduledCutinPlan,
 } from "@/domain/games/chinchiro/cutinRoute";
 import {
+  buildPlannedFreezeTrigger,
   createFreezeTriggerCues,
   type FreezeTrigger,
   resolveRespinPlan,
-  rollPlannedFreeze,
+  rollFreezeExemption,
 } from "@/domain/games/chinchiro/freeze";
 import type {
   PresentationCue,
   ReelIndex,
   ReelRespinReason,
 } from "@/domain/games/chinchiro/presentation";
+import {
+  derivePresentationRng,
+  resolvePresentationFrequency,
+} from "@/domain/games/chinchiro/presentationFrequency";
+import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
 import {
   detectReach,
   type ReachType,
@@ -44,6 +50,8 @@ import {
 type RerollConstraintMode = "preserve_stopped" | "override_stopped";
 
 interface SlotPresentationPlan {
+  readonly frequency: PresentationFrequency;
+  readonly freezeExempt: boolean;
   readonly freeze: FreezeTrigger | null;
   readonly cutin: ScheduledCutinPlan;
   readonly vitaPlanned: boolean;
@@ -64,6 +72,7 @@ interface SlotFreezeState {
 export interface SlotSpinConfig {
   readonly allowVita: boolean;
   readonly vitaTriggerRate?: number;
+  readonly presentationFrequency?: PresentationFrequency;
 }
 
 export interface SlotSpinState {
@@ -254,19 +263,31 @@ function handleSpinStart(
   config: SlotSpinConfig,
   rng: Rng,
   predeterminedDice?: DiceRoll,
+  presentationRng?: Rng,
 ): SlotSpinTransitionResult {
+  const frequency = resolvePresentationFrequency(config.presentationFrequency);
   const internalDice: DiceRoll = predeterminedDice
     ? [predeterminedDice[0], predeterminedDice[1], predeterminedDice[2]]
     : rollThreeDice(rng);
   const internalHand = evaluateHand(internalDice);
-  const plannedFreeze = rollPlannedFreeze(internalDice, rng);
-  const freezePlanned = plannedFreeze !== null;
-  const cutinPlan = buildCutinPlanForSpin(internalHand, freezePlanned, rng);
+  const freezeTargetDie = rollFreezeExemption(internalDice, rng);
+  const freezeExempt = freezeTargetDie !== null;
   const vitaPlanned =
     predeterminedDice !== undefined
       ? false
-      : rollPlannedVita(internalHand, config.allowVita, freezePlanned, rng);
+      : rollPlannedVita(internalHand, config.allowVita, freezeExempt, rng);
+  const resolvedPresentationRng = presentationRng ?? derivePresentationRng(rng());
+  const plannedFreeze =
+    freezeTargetDie !== null && frequency !== "none"
+      ? buildPlannedFreezeTrigger(freezeTargetDie, resolvedPresentationRng)
+      : null;
+  const cutinPlan =
+    freezeExempt || frequency === "none"
+      ? EMPTY_CUTIN_PLAN
+      : buildCutinPlanForSpin(internalHand, false, resolvedPresentationRng, frequency);
   const presentationPlan: SlotPresentationPlan = {
+    frequency,
+    freezeExempt,
     freeze: plannedFreeze,
     cutin: cutinPlan,
     vitaPlanned,
@@ -334,7 +355,7 @@ function resolveSecondStopPhase(
   const firstIdx = state.stopOrder[0];
   const firstValue = firstIdx !== undefined ? state.stoppedReels[firstIdx] : null;
   const reach = firstValue !== null ? detectReach(firstValue, secondValue) : state.reach;
-  if (firstValue !== null && reach !== "NONE") {
+  if (firstValue !== null && reach !== "NONE" && state.presentationPlan?.frequency !== "none") {
     emittedCues.push({ type: "REACH_ALERT", reach });
   }
   const vita =
@@ -494,11 +515,12 @@ export function transitionSlotSpin(
   event: SlotSpinEvent,
   config: SlotSpinConfig,
   rng: Rng = Math.random,
+  presentationRng?: Rng,
 ): SlotSpinTransitionResult {
   if (event.type === "SPIN_START") {
     return state.phase === "spinning"
       ? noOp(state)
-      : handleSpinStart(config, rng, event.predeterminedDice);
+      : handleSpinStart(config, rng, event.predeterminedDice, presentationRng);
   }
   if (event.type === "REEL_RESPIN") return handleReelRespin(state, event);
   if (state.phase !== "spinning") return noOp(state);

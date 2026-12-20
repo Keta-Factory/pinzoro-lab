@@ -41,7 +41,7 @@ export interface UseSlotRollAttemptParams {
   readonly isTurnBannerLockedRef: MutableRefObject<boolean>;
   readonly cutinQueueCountRef: MutableRefObject<number>;
   readonly isMounted: () => boolean;
-  readonly onStartSpinWithDice: (predeterminedDice?: DiceRoll) => void;
+  readonly onStartSpinWithDice: (predeterminedDice?: DiceRoll, rollId?: string | null) => void;
   readonly onResetUncommittedSpin: () => void;
 }
 
@@ -65,6 +65,7 @@ export function useSlotRollAttempt({
   const isRequestingRollRef = useRef(false);
   const isCommittingRollRef = useRef(false);
   const inFlightAttemptKeyRef = useRef<string | null>(null);
+  const inFlightRollIdRef = useRef<string | null>(null);
   const lastCommittedAttemptKeyRef = useRef<string | null>(null);
   const activeRequestKeyRef = useRef<string | null>(null);
   const rollAttemptKeyRef = useRef<string | undefined>(rollAttemptKey);
@@ -102,6 +103,7 @@ export function useSlotRollAttempt({
     setIsRequestingRoll(false);
     setIsCommittingRoll(false);
     inFlightAttemptKeyRef.current = null;
+    inFlightRollIdRef.current = null;
     lastCommittedAttemptKeyRef.current = null;
     resultCommittedRef.current = false;
     setIsResultCommitted(false);
@@ -112,8 +114,9 @@ export function useSlotRollAttempt({
     setIsResultCommitted(false);
   }, []);
 
-  const markSpinStarted = useCallback(() => {
+  const markSpinStarted = useCallback((rollId?: string | null) => {
     inFlightAttemptKeyRef.current = rollAttemptKeyRef.current ?? null;
+    inFlightRollIdRef.current = rollId ?? null;
     resultCommittedRef.current = false;
     setIsResultCommitted(false);
   }, []);
@@ -121,6 +124,7 @@ export function useSlotRollAttempt({
   const markCommitted = useCallback((capturedKey: string | null) => {
     lastCommittedAttemptKeyRef.current = capturedKey;
     inFlightAttemptKeyRef.current = null;
+    inFlightRollIdRef.current = null;
     resultCommittedRef.current = true;
     setIsResultCommitted(true);
   }, []);
@@ -181,7 +185,7 @@ export function useSlotRollAttempt({
         responseAttemptKey: resolved?.attemptKey ?? null,
       });
       if (!acceptable || resolved === null || cutinQueueCountRef.current > 0) return;
-      callbacksRef.current.onStartSpinWithDice(resolved.dice);
+      callbacksRef.current.onStartSpinWithDice(resolved.dice, resolved.rollId);
     })();
   }, [
     canStartSpin,
@@ -193,10 +197,14 @@ export function useSlotRollAttempt({
   ]);
 
   const commitAuthoritativeResult = useCallback(
-    (capturedKey: string, onCommitRoll: AuthoritativeRollCommitHandler): boolean => {
+    (
+      capturedKey: string,
+      capturedRollId: string,
+      onCommitRoll: AuthoritativeRollCommitHandler,
+    ): boolean => {
       let outcome: Promise<boolean> | boolean;
       try {
-        outcome = onCommitRoll(capturedKey);
+        outcome = onCommitRoll(capturedKey, capturedRollId);
       } catch {
         callbacksRef.current.onResetUncommittedSpin();
         return false;
@@ -252,11 +260,12 @@ export function useSlotRollAttempt({
       }
       const activeHandlers = handlersRef.current;
       if (activeHandlers.mode === "authoritative") {
-        if (capturedKey === null) {
+        const capturedRollId = inFlightRollIdRef.current;
+        if (capturedKey === null || capturedRollId === null) {
           callbacksRef.current.onResetUncommittedSpin();
           return false;
         }
-        return commitAuthoritativeResult(capturedKey, activeHandlers.onCommitRoll);
+        return commitAuthoritativeResult(capturedKey, capturedRollId, activeHandlers.onCommitRoll);
       }
 
       const accepted =

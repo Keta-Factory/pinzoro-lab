@@ -44,6 +44,7 @@ export type OnlineChinchiroRollRejectReason =
   | "ATTEMPT_MISMATCH";
 
 export interface OnlineChinchiroRollResolution {
+  readonly rollId: string;
   readonly sessionId: string;
   readonly attempt: ChinchiroRollAttemptIdentity;
   readonly attemptKey: string;
@@ -70,6 +71,7 @@ export interface CommitOnlineChinchiroRollRequest {
   readonly sessionId: string;
   readonly actorParticipantId: string;
   readonly attemptKey: string;
+  readonly rollId: string;
 }
 
 export type CommitOnlineChinchiroRollResult =
@@ -80,7 +82,7 @@ export type CommitOnlineChinchiroRollResult =
     }
   | {
       readonly accepted: false;
-      readonly reason: OnlineChinchiroRollRejectReason | "NO_PENDING_ROLL";
+      readonly reason: OnlineChinchiroRollRejectReason | "NO_PENDING_ROLL" | "ROLL_ID_MISMATCH";
     };
 
 export interface IncomingOnlineChinchiroRollEvent {
@@ -162,6 +164,32 @@ export interface OnlineChinchiroErrorPort {
   onSettlementError(message: string, cause: unknown): void;
 }
 
+export interface OnlineChinchiroPendingSettlementInput {
+  readonly sessionId: string;
+  readonly roundNo: number;
+  readonly cycleNo: number;
+  readonly parentParticipantId: string;
+  readonly chipDeltas: Readonly<Record<string, number>>;
+}
+
+export interface EnsureOnlineChinchiroSettlementRequest {
+  readonly sessionId: string;
+  readonly targetRoundNo: number;
+  readonly pendingSettlement?: OnlineChinchiroPendingSettlementInput | null;
+}
+
+export type EnsureOnlineChinchiroSettlementResult =
+  | { readonly persisted: true }
+  | {
+      readonly persisted: false;
+      readonly reason:
+        | "NOT_HOST"
+        | "SESSION_MISMATCH"
+        | "SETTLEMENT_UNSUPPORTED"
+        | "PERSIST_FAILED";
+      readonly message?: string;
+    };
+
 export interface OnlineChinchiroService {
   requestRoll(input: OnlineChinchiroRollRequest): Promise<ExecuteOnlineChinchiroRollResult>;
   commitRoll(input: CommitOnlineChinchiroRollRequest): Promise<CommitOnlineChinchiroRollResult>;
@@ -169,5 +197,8 @@ export interface OnlineChinchiroService {
     input: IncomingOnlineChinchiroRollEvent,
   ): Promise<ApplyIncomingOnlineChinchiroRollResult>;
   settleCurrentRound?(): boolean;
+  ensureSettlementPersisted?(
+    input: EnsureOnlineChinchiroSettlementRequest,
+  ): Promise<EnsureOnlineChinchiroSettlementResult>;
   resetPending(): void;
 }

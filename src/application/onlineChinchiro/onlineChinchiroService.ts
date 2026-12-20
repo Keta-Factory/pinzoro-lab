@@ -2,6 +2,8 @@ import type {
   ApplyIncomingOnlineChinchiroRollResult,
   CommitOnlineChinchiroRollRequest,
   CommitOnlineChinchiroRollResult,
+  EnsureOnlineChinchiroSettlementRequest,
+  EnsureOnlineChinchiroSettlementResult,
   ExecuteOnlineChinchiroRollResult,
   IncomingOnlineChinchiroRollEvent,
   OnlineChinchiroBroadcastPort,
@@ -31,6 +33,7 @@ import { rollThreeDice } from "@/domain/games/chinchiro/probability";
 import {
   applyVerifiedRollToRound,
   type ChinchiroRollAttemptIdentity,
+  formatChinchiroRollAttemptKey,
   parseChinchiroRollAttemptKey,
 } from "@/domain/games/chinchiro/roundState";
 import type { DiceRoll } from "@/domain/games/chinchiro/rules";
@@ -52,6 +55,7 @@ export function createOnlineChinchiroService(
   const rollDice = deps.rollDice ?? (() => rollThreeDice());
 
   let pendingEpoch = 0;
+  let rollSeq = 0;
   let pendingRoll: OnlineChinchiroRollResolution | null = null;
   let inFlightRequest: {
     readonly scopedKey: string;
@@ -80,6 +84,23 @@ export function createOnlineChinchiroService(
     committedAttemptSet.clear();
   };
 
+  const persistAndBroadcastRecord = async (record: OnlineChinchiroSettlementRecord) => {
+    await settlementPort.persistSettlement(record);
+    try {
+      await broadcastPort.publishRoundSettled({
+        roundNo: record.roundNo,
+        cycleNo: record.cycleNo,
+        chipDeltas: record.chipDeltas,
+      });
+    } catch (err: unknown) {
+      errorPort?.onBroadcastError(
+        err instanceof Error ? err.message : "精算通知の送信に失敗しました",
+        err,
+      );
+    }
+    await settlementPort.refreshAfterSettlement(record.roundNo);
+  };
+
   const settleCurrentRound = (): boolean => {
     const context = statePort.readState();
     const { activeRound } = context;
@@ -90,7 +111,8 @@ export function createOnlineChinchiroService(
     ) {
       return false;
     }
-    const settlementKey = buildSettlementKey(context.sessionId, activeRound.roundNo);
+    const capturedEpoch = pendingEpoch;
+    const settlementKey = buildSettlementKey(context.sessionId, activeRound.roundNo, capturedEpoch);
     if (inFlightSettlementRounds.has(settlementKey)) {
       return false;
     }
@@ -106,15 +128,10 @@ export function createOnlineChinchiroService(
     inFlightSettlementRounds.add(settlementKey);
 
     const run = async () => {
+      if (capturedEpoch !== pendingEpoch) return;
       const live = statePort.readState();
       if (!isStillCurrentSettledChinchiroRound(live, record)) return;
-      await settlementPort.persistSettlement(record);
-      await broadcastPort.publishRoundSettled({
-        roundNo: record.roundNo,
-        cycleNo: record.cycleNo,
-        chipDeltas: record.chipDeltas,
-      });
-      await settlementPort.refreshAfterSettlement(record.roundNo);
+      await persistAndBroadcastRecord(record);
     };
 
     const runner = settlementPort.runSerializedSettlement;
@@ -160,7 +177,10 @@ export function createOnlineChinchiroService(
       return { accepted: false, reason: verified.reason };
     }
 
+    rollSeq += 1;
+    const rollId = `${formatChinchiroRollAttemptKey(rechecked.attempt)}#${rollSeq}`;
     const resolution = buildResolution(
+      rollId,
       liveContext.sessionId,
       rechecked.attempt,
       dice,
@@ -234,6 +254,25 @@ export function createOnlineChinchiroService(
     }
   };
 
+  const matchPendingRoll = (
+    input: CommitOnlineChinchiroRollRequest,
+  ):
+    | { readonly ok: true; readonly pending: OnlineChinchiroRollResolution }
+    | { readonly ok: false; readonly reason: "NO_PENDING_ROLL" | "ROLL_ID_MISMATCH" } => {
+    const currentPending = pendingRoll;
+    if (
+      currentPending === null ||
+      currentPending.sessionId !== input.sessionId ||
+      currentPending.attemptKey !== input.attemptKey
+    ) {
+      return { ok: false, reason: "NO_PENDING_ROLL" };
+    }
+    if (currentPending.rollId !== input.rollId) {
+      return { ok: false, reason: "ROLL_ID_MISMATCH" };
+    }
+    return { ok: true, pending: currentPending };
+  };
+
   const resolveValidatedPendingCommit = (
     context: OnlineChinchiroRoomContext,
     input: CommitOnlineChinchiroRollRequest,
@@ -243,18 +282,21 @@ export function createOnlineChinchiroService(
         readonly activeRound: TrackedChinchiroRound;
         readonly attempt: ChinchiroRollAttemptIdentity;
         readonly scopedKey: string;
+        readonly rollId: string;
         readonly dice: DiceRoll;
       }
     | {
         readonly ok: false;
-        readonly reason: OnlineChinchiroRollRejectReason | "NO_PENDING_ROLL";
+        readonly reason: OnlineChinchiroRollRejectReason | "NO_PENDING_ROLL" | "ROLL_ID_MISMATCH";
       } => {
     const baseError = validateBaseTurnContext(context, input.sessionId);
     if (baseError !== null || context.activeRound === null) {
       return { ok: false, reason: baseError ?? "NO_ACTIVE_CHINCHIRO" };
     }
     const parsed = parseChinchiroRollAttemptKey(input.attemptKey);
-    if (!parsed) return { ok: false, reason: "INVALID_ATTEMPT_KEY" };
+    if (!parsed || formatChinchiroRollAttemptKey(parsed) !== input.attemptKey) {
+      return { ok: false, reason: "INVALID_ATTEMPT_KEY" };
+    }
     if (parsed.actorParticipantId !== input.actorParticipantId) {
       return { ok: false, reason: "ACTOR_MISMATCH" };
     }
@@ -262,14 +304,9 @@ export function createOnlineChinchiroService(
     if (committedAttemptSet.has(scopedKey)) {
       return { ok: false, reason: "ATTEMPT_MISMATCH" };
     }
-    const currentPending = pendingRoll;
-    if (
-      currentPending === null ||
-      currentPending.sessionId !== input.sessionId ||
-      currentPending.attemptKey !== input.attemptKey
-    ) {
-      return { ok: false, reason: "NO_PENDING_ROLL" };
-    }
+    const matched = matchPendingRoll(input);
+    if (!matched.ok) return matched;
+
     const turnError = validateTurnAttempt(context.activeRound, parsed);
     if (turnError !== null) {
       pendingRoll = null;
@@ -280,7 +317,8 @@ export function createOnlineChinchiroService(
       activeRound: context.activeRound,
       attempt: parsed,
       scopedKey,
-      dice: currentPending.dice,
+      rollId: matched.pending.rollId,
+      dice: matched.pending.dice,
     };
   };
 
@@ -308,6 +346,7 @@ export function createOnlineChinchiroService(
     recordCommittedAttempt(candidate.scopedKey);
 
     const resolution = buildResolution(
+      candidate.rollId,
       context.sessionId,
       candidate.attempt,
       candidate.dice,
@@ -358,7 +397,14 @@ export function createOnlineChinchiroService(
       actorParticipantId: input.actorParticipantId,
       rollIndex: input.rollIndex ?? context.activeRound.state.rollsUsed,
     };
-    const resolution = buildResolution(context.sessionId, attempt, input.dice, verified.state);
+    const canonicalKey = formatChinchiroRollAttemptKey(attempt);
+    const resolution = buildResolution(
+      `remote:${canonicalKey}`,
+      context.sessionId,
+      attempt,
+      input.dice,
+      verified.state,
+    );
 
     if (
       pendingRoll !== null &&
@@ -385,10 +431,84 @@ export function createOnlineChinchiroService(
     return { accepted: true, resolution, settlementTriggered };
   };
 
+  const buildActiveRoundSettlementRecord = (
+    context: OnlineChinchiroRoomContext,
+    targetRoundNo: number,
+  ): OnlineChinchiroSettlementRecord | null => {
+    const active = context.activeRound;
+    if (
+      active === null ||
+      active.roundNo !== targetRoundNo ||
+      active.state.phase !== "SETTLED" ||
+      context.roundCount >= targetRoundNo
+    ) {
+      return null;
+    }
+    return {
+      sessionId: context.sessionId,
+      gameType: "chinchiro",
+      cycleNo: active.cycleNo ?? context.resolvedCycleNo,
+      roundNo: active.roundNo,
+      parentParticipantId: active.state.parentId,
+      chipDeltas: active.state.chipDeltas,
+    };
+  };
+
+  const validateSettlementAuthority = (
+    context: OnlineChinchiroRoomContext,
+    input: EnsureOnlineChinchiroSettlementRequest,
+  ): EnsureOnlineChinchiroSettlementResult | null => {
+    if (!context.isHost) return { persisted: false, reason: "NOT_HOST" };
+    if (context.sessionId !== input.sessionId) {
+      return { persisted: false, reason: "SESSION_MISMATCH" };
+    }
+    if (input.pendingSettlement && input.pendingSettlement.sessionId !== input.sessionId) {
+      return { persisted: false, reason: "SESSION_MISMATCH" };
+    }
+    return null;
+  };
+
+  const ensureSettlementPersisted = async (
+    input: EnsureOnlineChinchiroSettlementRequest,
+  ): Promise<EnsureOnlineChinchiroSettlementResult> => {
+    const authorityError = validateSettlementAuthority(statePort.readState(), input);
+    if (authorityError !== null) return authorityError;
+
+    try {
+      const pending = input.pendingSettlement;
+      if (pending) {
+        await persistAndBroadcastRecord({
+          sessionId: pending.sessionId,
+          gameType: "chinchiro",
+          cycleNo: pending.cycleNo,
+          roundNo: pending.roundNo,
+          parentParticipantId: pending.parentParticipantId,
+          chipDeltas: pending.chipDeltas,
+        });
+      }
+
+      if (!pending || pending.roundNo !== input.targetRoundNo) {
+        const unpersistedRecord = buildActiveRoundSettlementRecord(
+          statePort.readState(),
+          input.targetRoundNo,
+        );
+        if (unpersistedRecord !== null) {
+          await persistAndBroadcastRecord(unpersistedRecord);
+        }
+      }
+      return { persisted: true };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "精算の保存に失敗しました";
+      errorPort?.onSettlementError(message, err);
+      return { persisted: false, reason: "PERSIST_FAILED", message };
+    }
+  };
+
   return {
     requestRoll,
     commitRoll,
     applyRemoteRoll,
+    ensureSettlementPersisted,
     resetPending,
     settleCurrentRound,
   };

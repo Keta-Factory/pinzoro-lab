@@ -31,8 +31,8 @@ export function buildScopedAttemptKey(sessionId: string, attemptKey: string): st
   return `${sessionId}::${attemptKey}`;
 }
 
-export function buildSettlementKey(sessionId: string, roundNo: number): string {
-  return `${sessionId}::${roundNo}`;
+export function buildSettlementKey(sessionId: string, roundNo: number, epoch: number): string {
+  return `${sessionId}::${roundNo}::${epoch}`;
 }
 
 export function validateBaseTurnContext(
@@ -81,7 +81,9 @@ export function validateRollRequest(
   }
 
   const parsed = parseChinchiroRollAttemptKey(input.attemptKey);
-  if (!parsed) return { ok: false, reason: "INVALID_ATTEMPT_KEY" };
+  if (!parsed || formatChinchiroRollAttemptKey(parsed) !== input.attemptKey) {
+    return { ok: false, reason: "INVALID_ATTEMPT_KEY" };
+  }
   if (parsed.actorParticipantId !== input.actorParticipantId) {
     return { ok: false, reason: "ACTOR_MISMATCH" };
   }
@@ -95,6 +97,7 @@ export function validateRollRequest(
 }
 
 export function buildResolution(
+  rollId: string,
   sessionId: string,
   attempt: ChinchiroRollAttemptIdentity,
   dice: DiceRoll,
@@ -102,6 +105,7 @@ export function buildResolution(
 ): OnlineChinchiroRollResolution {
   const normalizedDice: DiceRoll = [dice[0], dice[1], dice[2]];
   return {
+    rollId,
     sessionId,
     attempt,
     attemptKey: formatChinchiroRollAttemptKey(attempt),

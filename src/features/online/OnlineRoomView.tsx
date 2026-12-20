@@ -161,6 +161,7 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
           participants={snapshot.participants}
           activePlayer={room.activePlayer}
           rollAttemptKey={room.rollAttemptKey}
+          presentationFrequency={snapshot.session.settings.presentationFrequency}
           isHost={room.isHost}
           isSettled={room.isSettled}
           isSettling={room.isSettling}

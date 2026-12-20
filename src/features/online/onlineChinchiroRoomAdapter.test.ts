@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type {
   CommitOnlineChinchiroRollResult,
+  OnlineChinchiroDiceRoller,
   OnlineChinchiroService,
 } from "@/application/onlineChinchiro/onlineChinchiroContract";
 import {
@@ -42,6 +43,7 @@ function createSnapshot(): RoomSnapshot {
         maxRolls: 3,
         allowVita: false,
         vitaTriggerRate: 0,
+        presentationFrequency: "normal",
         chipTheme: "classic",
         activeRoundLineup: {
           roundNo: 1,
@@ -86,11 +88,7 @@ function createBridgeHarness(options?: {
   readonly isHost?: boolean;
   readonly selfParticipantId?: string;
   readonly bannerReady?: boolean;
-  readonly rollDice?: () => readonly [
-    1 | 2 | 3 | 4 | 5 | 6,
-    1 | 2 | 3 | 4 | 5 | 6,
-    1 | 2 | 3 | 4 | 5 | 6,
-  ];
+  readonly rollDice?: OnlineChinchiroDiceRoller;
   readonly service?: OnlineChinchiroService;
 }) {
   const snapshotRef = { current: createSnapshot() as RoomSnapshot | null };
@@ -214,6 +212,7 @@ describe("onlineChinchiroRoomAdapter", () => {
 
     const rolled = await harness.bridge.requestMyRoll(`1:${P1}:0`);
     expect(rolled).toEqual({
+      rollId: `1:${P1}:0#1`,
       attemptKey: `1:${P1}:0`,
       dice: [1, 1, 1],
       hand: { kind: "PINZORO", rank: 100, multiplier: 5 },
@@ -221,7 +220,7 @@ describe("onlineChinchiroRoomAdapter", () => {
     expect(harness.trackedRoundRef.current?.round.state.phase).toBe("PARENT_TURN");
     expect(harness.broadcasted).toHaveLength(0);
 
-    const committed = await harness.bridge.commitMyRoll(`1:${P1}:0`);
+    const committed = await harness.bridge.commitMyRoll(`1:${P1}:0`, rolled?.rollId ?? "");
     await harness.flushSettlements();
 
     expect(committed).toBe(true);
@@ -254,10 +253,13 @@ describe("onlineChinchiroRoomAdapter", () => {
     expect(rolls[0]?.dice).toEqual([1, 4, 6]);
     expect(rolls[1]).toEqual(rolls[0]);
     expect(rollDice).toHaveBeenCalledTimes(1);
-    expect(await Promise.all([bridge.commitMyRoll(key), bridge.commitMyRoll(key)])).toEqual([
-      true,
-      false,
-    ]);
+    const firstRollId = rolls[0]?.rollId ?? "";
+    expect(
+      await Promise.all([
+        bridge.commitMyRoll(key, firstRollId),
+        bridge.commitMyRoll(key, firstRollId),
+      ]),
+    ).toEqual([true, false]);
     expect(broadcasted).toHaveLength(1);
     const event = broadcasted[0];
     if (event?.type !== "ROLL_COMPLETED") throw new Error("出目が未送信");
@@ -277,9 +279,10 @@ describe("onlineChinchiroRoomAdapter", () => {
     expect(resumed.bridge.applyStateSync(payload)).toBe(true);
     expect(await resumed.bridge.requestMyRoll(key)).toBeNull();
     const secondKey = `1:${P1}:1`;
-    expect((await resumed.bridge.requestMyRoll(secondKey))?.dice).toEqual([4, 5, 6]);
+    const secondRoll = await resumed.bridge.requestMyRoll(secondKey);
+    expect(secondRoll?.dice).toEqual([4, 5, 6]);
     expect(resumed.bridge.applyStateSync(payload)).toBe(false);
-    expect(await resumed.bridge.commitMyRoll(secondKey)).toBe(true);
+    expect(await resumed.bridge.commitMyRoll(secondKey, secondRoll?.rollId ?? "")).toBe(true);
     expect(resumed.trackedRoundRef.current?.chinchiroRolls?.map((r) => r.rollIndex)).toEqual([
       0, 1,
     ]);
@@ -315,8 +318,9 @@ describe("onlineChinchiroRoomAdapter", () => {
     ack(P2);
     expect(await h.bridge.requestMyRoll(key)).toBeNull();
     ack(P1);
-    expect((await h.bridge.requestMyRoll(key))?.dice).toEqual([1, 1, 1]);
-    expect(await h.bridge.commitMyRoll(key)).toBe(true);
+    const childRoll = await h.bridge.requestMyRoll(key);
+    expect(childRoll?.dice).toEqual([1, 1, 1]);
+    expect(await h.bridge.commitMyRoll(key, childRoll?.rollId ?? "")).toBe(true);
     await h.flushSettlements();
     expect(h.recordOnlineRound).toHaveBeenCalledTimes(1);
     expect(h.trackedRoundRef.current?.chinchiroRolls).toHaveLength(2);
@@ -325,7 +329,8 @@ describe("onlineChinchiroRoomAdapter", () => {
   it("精算済みの同期で保留した抽選を破棄し、重複同期と遅延確定でも精算は一度だけ", async () => {
     const h = createBridgeHarness({ rollDice: () => [1, 4, 6] });
     const key = `1:${P1}:0`;
-    expect(await h.bridge.requestMyRoll(key)).not.toBeNull();
+    const pendingRoll = await h.bridge.requestMyRoll(key);
+    expect(pendingRoll).not.toBeNull();
     const payload = {
       roundNo: 1,
       parentId: P1,
@@ -334,7 +339,7 @@ describe("onlineChinchiroRoomAdapter", () => {
     };
     expect(h.bridge.applyStateSync(payload)).toBe(true);
     expect(h.bridge.applyStateSync(payload)).toBe(false);
-    expect(await h.bridge.commitMyRoll(key)).toBe(false);
+    expect(await h.bridge.commitMyRoll(key, pendingRoll?.rollId ?? "")).toBe(false);
     await h.flushSettlements();
     expect(h.trackedRoundRef.current?.chinchiroRolls).toEqual(payload.rolls);
     expect(h.broadcasted.map((e) => e.type)).toEqual(["ROUND_SETTLED"]);
@@ -400,7 +405,7 @@ describe("onlineChinchiroRoomAdapter", () => {
     });
 
     expect(await harness.bridge.requestMyRoll(`1:${P1}:0`)).toBeNull();
-    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`)).toBe(false);
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, `1:${P1}:0#1`)).toBe(false);
     expect(harness.broadcasted).toHaveLength(0);
   });
 
@@ -430,6 +435,7 @@ describe("onlineChinchiroRoomAdapter", () => {
         accepted: true as const,
         idempotentReplay: false,
         resolution: {
+          rollId: `go:${input.attemptKey}#1`,
           sessionId: input.sessionId,
           attempt: {
             roundNo: input.roundNo,
@@ -445,9 +451,10 @@ describe("onlineChinchiroRoomAdapter", () => {
           chipDeltas: {},
         },
       })),
-      commitRoll: vi.fn(async () => ({
+      commitRoll: vi.fn(async (input) => ({
         accepted: true as const,
         resolution: {
+          rollId: input.rollId,
           sessionId: "session-1",
           attempt: { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
           attemptKey: `1:${P1}:0`,
@@ -463,6 +470,7 @@ describe("onlineChinchiroRoomAdapter", () => {
       applyRemoteRoll: vi.fn(async () => ({
         accepted: true as const,
         resolution: {
+          rollId: `remote:1:${P2}:0`,
           sessionId: "session-1",
           attempt: { roundNo: 1, actorParticipantId: P2, rollIndex: 0 },
           attemptKey: `1:${P2}:0`,
@@ -481,11 +489,12 @@ describe("onlineChinchiroRoomAdapter", () => {
     const harness = createBridgeHarness({ service: mockRemoteService });
     const rolled = await harness.bridge.requestMyRoll(`1:${P1}:0`);
     expect(rolled).toEqual({
+      rollId: `go:1:${P1}:0#1`,
       attemptKey: `1:${P1}:0`,
       dice: [4, 5, 6],
       hand: { kind: "SHIGORO", rank: 50, multiplier: 2 },
     });
-    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`)).toBe(true);
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, rolled?.rollId ?? "")).toBe(true);
     expect(harness.trackedRoundRef.current?.round.state).toEqual(nextStateAfterParent);
     expect(harness.events).toEqual(["親 の出目：[4・5・6]"]);
 
@@ -506,6 +515,12 @@ describe("onlineChinchiroRoomAdapter", () => {
       rollIndex: 0,
       attemptKey: `1:${P1}:0`,
     });
+    expect(mockRemoteService.commitRoll).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      actorParticipantId: P1,
+      attemptKey: `1:${P1}:0`,
+      rollId: `go:1:${P1}:0#1`,
+    });
   });
 
   it("非同期サービスが例外を投げても安全にエラー表示してnull/falseを返す", async () => {
@@ -524,7 +539,7 @@ describe("onlineChinchiroRoomAdapter", () => {
 
     const harness = createBridgeHarness({ service: failingService });
     expect(await harness.bridge.requestMyRoll(`1:${P1}:0`)).toBeNull();
-    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`)).toBe(false);
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, "r1")).toBe(false);
     expect(
       await harness.bridge.applyRemoteRoll({
         actorParticipantId: P1,
@@ -554,6 +569,7 @@ describe("onlineChinchiroRoomAdapter", () => {
               resolve({
                 accepted: true as const,
                 resolution: {
+                  rollId: `go:1:${P1}:0#1`,
                   sessionId: "session-1",
                   attempt: { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
                   attemptKey: `1:${P1}:0`,
@@ -571,6 +587,7 @@ describe("onlineChinchiroRoomAdapter", () => {
       applyRemoteRoll: vi.fn(async () => ({
         accepted: true as const,
         resolution: {
+          rollId: `remote:1:${P1}:0`,
           sessionId: "session-1",
           attempt: { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
           attemptKey: `1:${P1}:0`,
@@ -587,7 +604,7 @@ describe("onlineChinchiroRoomAdapter", () => {
     };
 
     const harness = createBridgeHarness({ service: delayedService });
-    const pendingCommit = harness.bridge.commitMyRoll(`1:${P1}:0`);
+    const pendingCommit = harness.bridge.commitMyRoll(`1:${P1}:0`, `go:1:${P1}:0#1`);
 
     if (harness.snapshotRef.current) {
       harness.snapshotRef.current = {
@@ -610,5 +627,55 @@ describe("onlineChinchiroRoomAdapter", () => {
     });
     expect(harness.trackedRoundRef.current).toBeNull();
     expect(harness.events).toEqual([]);
+  });
+
+  it("非正規のattemptKeyは外部サービスへ送信する前にrequestMyRollで拒否する", async () => {
+    const requestRoll = vi.fn(async () => ({
+      accepted: false as const,
+      reason: "INVALID_ATTEMPT_KEY" as const,
+    }));
+    const service: OnlineChinchiroService = {
+      requestRoll,
+      commitRoll: vi.fn(async () => ({
+        accepted: false as const,
+        reason: "NO_PENDING_ROLL" as const,
+      })),
+      applyRemoteRoll: vi.fn(async () => ({
+        accepted: false as const,
+        reason: "NO_ACTIVE_CHINCHIRO" as const,
+      })),
+      resetPending: vi.fn(),
+    };
+    const harness = createBridgeHarness({ service });
+    expect(await harness.bridge.requestMyRoll(`01:${P1}:0`)).toBeNull();
+    expect(requestRoll).not.toHaveBeenCalled();
+  });
+
+  it("非同期requestMyRollの解決待ち中にapplyStateSyncが割り込むと古い抽選結果を破棄する", async () => {
+    let resolveDice!: (
+      dice: readonly [1 | 2 | 3 | 4 | 5 | 6, 1 | 2 | 3 | 4 | 5 | 6, 1 | 2 | 3 | 4 | 5 | 6],
+    ) => void;
+    const harness = createBridgeHarness({
+      rollDice: () =>
+        new Promise((resolve) => {
+          resolveDice = resolve;
+        }),
+    });
+
+    const inFlight = harness.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(
+      harness.bridge.applyStateSync({
+        roundNo: 1,
+        parentId: P1,
+        childIds: [P2],
+        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 4, 6] }],
+      }),
+    ).toBe(true);
+    resolveDice([1, 1, 1]);
+
+    expect(await inFlight).toBeNull();
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, `1:${P1}:0#1`)).toBe(false);
+    expect(resolveActiveChinchiroTurnMeta(harness.trackedRoundRef.current).rollsUsed).toBe(1);
+    expect(harness.trackedRoundRef.current?.chinchiroRolls).toHaveLength(1);
   });
 });

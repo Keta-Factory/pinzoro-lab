@@ -3,7 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from
 import { ChipStackView } from "@/components/ChipStackView";
 import { CASINO_THEME } from "@/components/casino/theme.data";
 import { GAME_CATALOG, getGameCatalogEntry } from "@/domain/games/catalog.data";
+import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { GameType } from "@/domain/session/session";
+import { PresentationFrequencySelector } from "@/features/games/chinchiro/PresentationFrequencySelector";
 import type { LocalSessionConfig } from "@/features/session/localSessionReducer";
 
 const INITIAL_CHIP_OPTIONS = [500, 1000, 2000, 5000] as const;
@@ -33,6 +35,9 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
   const [initialChips, setInitialChips] = useState<number>(defaultConfig.initialChips);
   const [baseBet, setBaseBet] = useState<number>(defaultConfig.baseBet);
   const [allowVita, setAllowVita] = useState<boolean>(defaultConfig.allowVita);
+  const [presentationFrequency, setPresentationFrequency] = useState<PresentationFrequency>(
+    defaultConfig.presentationFrequency,
+  );
 
   const updatePlayerName = (id: string, value: string) => {
     setPlayers((prev) => prev.map((p) => (p.id === id ? { ...p, name: value } : p)));
@@ -58,6 +63,7 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
         maxRolls: defaultConfig.maxRolls,
         allowVita,
         vitaTriggerRate: defaultConfig.vitaTriggerRate,
+        presentationFrequency,
       },
     );
   };
@@ -165,22 +171,31 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
       </View>
 
       {gameType === "chinchiro" && (
-        <View style={styles.section}>
-          <View style={styles.switchRow}>
-            <View style={styles.switchLabels}>
-              <Text style={styles.sectionTitle}>ビタ押しチャンス</Text>
-              <Text style={styles.helperText}>
-                ピンゾロ50%・アラシ40%・シゴロ30%・ヒフミ50%で最後の1本にビタ押し発動（フリーズ時は対象外）
-              </Text>
-            </View>
-            <Switch
-              value={allowVita}
-              onValueChange={setAllowVita}
-              trackColor={{ false: "#3D2630", true: CASINO_THEME.goldPrimary }}
-              thumbColor={CASINO_THEME.ivoryText}
+        <>
+          <View style={styles.section}>
+            <PresentationFrequencySelector
+              value={presentationFrequency}
+              onChange={setPresentationFrequency}
             />
           </View>
-        </View>
+
+          <View style={styles.section}>
+            <View style={styles.switchRow}>
+              <View style={styles.switchLabels}>
+                <Text style={styles.sectionTitle}>ビタ押しチャンス</Text>
+                <Text style={styles.helperText}>
+                  ピンゾロ50%・アラシ40%・シゴロ30%・ヒフミ50%で最後の1本にビタ押し発動（フリーズ時は対象外）
+                </Text>
+              </View>
+              <Switch
+                value={allowVita}
+                onValueChange={setAllowVita}
+                trackColor={{ false: "#3D2630", true: CASINO_THEME.goldPrimary }}
+                thumbColor={CASINO_THEME.ivoryText}
+              />
+            </View>
+          </View>
+        </>
       )}
 
       <Pressable

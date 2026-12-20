@@ -123,10 +123,12 @@ describe("onlineChinchiroContract JSON fixtures", () => {
 
       const requested = await service.requestRoll(clonedRequest);
       expect(requested.accepted, item.name).toBe(true);
+      if (!requested.accepted) continue;
       const committed = await service.commitRoll({
         sessionId: clonedRequest.sessionId,
         actorParticipantId: clonedRequest.actorParticipantId,
         attemptKey: clonedRequest.attemptKey,
+        rollId: requested.resolution.rollId,
       });
       await flush();
 

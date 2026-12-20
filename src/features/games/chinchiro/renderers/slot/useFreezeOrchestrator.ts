@@ -325,9 +325,6 @@ export function useFreezeOrchestrator({
           bumpStopPulse(orderIdx);
           runManagedHaptic((onDone) => playFreezeAutoStopHaptic(orderIdx, isReduced, onDone));
           latestRef.current.playSlotSound("stop");
-          if (orderIdx === 2) {
-            latestRef.current.playSlotSound("win");
-          }
         });
       }
     },
@@ -400,7 +397,6 @@ export function useFreezeOrchestrator({
         const delayMs = delays[i];
         if (reelIndex === undefined || delayMs === undefined) continue;
         const stopOrder = (startOrder + i) as 0 | 1 | 2;
-        const isLast = i === remainingReels.length - 1;
         scheduleTimer(delayMs, () => {
           if (!mountedRef.current || runIdRef.current !== runId || latestRef.current.disabled) {
             return;
@@ -412,9 +408,6 @@ export function useFreezeOrchestrator({
           bumpStopPulse(reelIndex);
           runManagedHaptic((onDone) => playFreezeAutoStopHaptic(stopOrder, isReduced, onDone));
           latestRef.current.playSlotSound("stop");
-          if (isLast) {
-            latestRef.current.playSlotSound("win");
-          }
         });
       }
       return true;

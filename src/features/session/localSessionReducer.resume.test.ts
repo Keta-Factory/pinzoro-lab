@@ -13,6 +13,7 @@ const BASE_CHINCHIRO_CONFIG = {
   maxRolls: 3,
   allowVita: false,
   vitaTriggerRate: 0,
+  presentationFrequency: "normal" as const,
 };
 
 function startChinchiro(

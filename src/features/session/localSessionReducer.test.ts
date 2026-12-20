@@ -14,6 +14,7 @@ const BASE_CHINCHIRO_CONFIG: LocalSessionConfig = {
   maxRolls: 3,
   allowVita: false,
   vitaTriggerRate: 0,
+  presentationFrequency: "normal",
 };
 
 function startChinchiro(
@@ -642,5 +643,22 @@ describe("localSessionReducer spectator participation and rebuy", () => {
       "カスタム太郎",
       "PLAYER 3",
     ]);
+  });
+
+  it("演出頻度の初期値は通常(normal)で、対局中もチップや進行中局を壊さず出現大・演出なしへ切り替えられる", () => {
+    expect(INITIAL_LOCAL_SESSION_STATE.config.presentationFrequency).toBe("normal");
+    let state = startChinchiro(["A", "B"], { presentationFrequency: "high" });
+    expect(state.config.presentationFrequency).toBe("high");
+    state = localSessionReducer(state, { type: "SKIP_BET_PHASE_WITH_DEFAULT" });
+    const roundBefore = state.activeRound;
+    const sessionBefore = state.session;
+
+    state = localSessionReducer(state, {
+      type: "SET_PRESENTATION_FREQUENCY",
+      presentationFrequency: "none",
+    });
+    expect(state.config.presentationFrequency).toBe("none");
+    expect(state.activeRound).toBe(roundBefore);
+    expect(state.session).toBe(sessionBefore);
   });
 });

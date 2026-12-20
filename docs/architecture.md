@@ -68,9 +68,10 @@ src/
 
 ### オンラインチンチロのサーバー差し替え境界
 
-- UI（`SlotMachineRenderer` の `rollMode="authoritative"`）は試行ID（`attemptKey`）のみを渡し、返却された確定出目・役で既存のスロット演出（フリーストップ・カットイン・フリーズ等）を再生する。画面側で出目を抽選・送信しない。
-- `src/application/onlineChinchiro/onlineChinchiroContract.ts` が JSON シリアライズ可能な非同期入出力（`OnlineChinchiroRollRequest` / `ExecuteOnlineChinchiroRollResult` 等）と `OnlineChinchiroService` ポートを定義し、現行はアプリ内 TypeScript 実装（`createOnlineChinchiroService`）に `src/infrastructure/online/supabaseOnlineChinchiroPorts.ts` を注入している。
-- 将来 Go バックエンドへ切り替える際は、`OnlineChinchiroService` を実装する Go API クライアントを `src/infrastructure/online/` に追加し、`createOnlineChinchiroRoomBridge` の `service` 注入を差し替えるだけで画面・演出・ドメインを変更せずに移行できる（契約の言語非依存フィクスチャは `src/application/onlineChinchiro/onlineChinchiroContract.fixtures.json`）。
+- UI（`SlotMachineRenderer` の `rollMode="authoritative"`）は試行ID（`attemptKey`）のみを渡し、返却された抽選識別子（`rollId`）・確定出目・役で既存のスロット演出（フリーストップ・カットイン・フリーズ等）を再生し、確定時に同じ `attemptKey` と `rollId` を送る。画面側で出目を抽選・送信しない。
+- `src/application/onlineChinchiro/onlineChinchiroContract.ts` が JSON シリアライズ可能な非同期入出力（`OnlineChinchiroRollRequest` / `ExecuteOnlineChinchiroRollResult` / `EnsureOnlineChinchiroSettlementRequest` 等）と `OnlineChinchiroService` ポートを定義し、現行はアプリ内 TypeScript 実装（`createOnlineChinchiroService`）に `src/infrastructure/online/supabaseOnlineChinchiroPorts.ts` を注入している。
+- オンラインチンチロの通常自動精算だけでなく、ホスト遷移時（次局開始・ゲーム切替・セッション終了）と未完了マーカー復旧（`pendingSettlement`）の精算も `OnlineChinchiroService.ensureSettlementPersisted` 経由へ統一している。外部実装（将来 Go クライアント等）を `createOnlineChinchiroRoomBridge` の `service` に差し替えた際、`ensureSettlementPersisted` が未実装であれば旧経路（Supabase 直接の `recordOnlineRound`）へのフォールバック保存を遮断する。
+- 将来 Go バックエンドへ精算権限まで切り替える際は、Go API クライアントを `src/infrastructure/online/` に追加して `ensureSettlementPersisted` を実装し、ホスト操作が参照するスナップショットの確定局数（`roundCount`）および未完了マーカー（`pendingSettlement`）の整合を Go 側と揃えた上で有効化する（契約の言語非依存フィクスチャは `src/application/onlineChinchiro/onlineChinchiroContract.fixtures.json`）。
 
 ---
 

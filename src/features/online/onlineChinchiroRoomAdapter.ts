@@ -1,6 +1,8 @@
 import type {
+  EnsureOnlineChinchiroSettlementResult,
   IncomingOnlineChinchiroRollEvent,
   OnlineChinchiroDiceRoller,
+  OnlineChinchiroPendingSettlementInput,
   OnlineChinchiroRollResolution,
   OnlineChinchiroRoomContext,
   OnlineChinchiroService,
@@ -22,6 +24,7 @@ import {
   resolveOnlineTurnBannerGateStatus,
 } from "@/domain/games/chinchiro/onlineTurnBannerGate";
 import {
+  formatChinchiroRollAttemptKey,
   getChinchiroTurnPlayerId,
   parseChinchiroRollAttemptKey,
 } from "@/domain/games/chinchiro/roundState";
@@ -59,9 +62,13 @@ export interface OnlineChinchiroRoomBridgeDeps {
 export interface OnlineChinchiroRoomBridge {
   readonly service: OnlineChinchiroService;
   requestMyRoll(attemptKey: string): Promise<AuthoritativeChinchiroRoll | null>;
-  commitMyRoll(attemptKey: string): Promise<boolean>;
+  commitMyRoll(attemptKey: string, rollId: string): Promise<boolean>;
   applyRemoteRoll(event: IncomingOnlineChinchiroRollEvent): Promise<boolean>;
   applyStateSync(payload: OnlineChinchiroStateSyncPayload): boolean;
+  ensureRoundSettlementPersisted(input: {
+    readonly targetRoundNo: number;
+    readonly pendingSettlement?: OnlineChinchiroPendingSettlementInput | null;
+  }): Promise<EnsureOnlineChinchiroSettlementResult>;
   resetPending(): void;
 }
 
@@ -208,7 +215,7 @@ export function createOnlineChinchiroRoomBridge(
       const selfId = deps.selfParticipantIdRef.current;
       if (!selfId) return null;
       const parsed = parseChinchiroRollAttemptKey(attemptKey);
-      if (!parsed) return null;
+      if (!parsed || formatChinchiroRollAttemptKey(parsed) !== attemptKey) return null;
       try {
         const result = await service.requestRoll({
           sessionId: deps.sessionId,
@@ -219,6 +226,7 @@ export function createOnlineChinchiroRoomBridge(
         });
         if (!result.accepted) return null;
         return {
+          rollId: result.resolution.rollId,
           attemptKey: result.resolution.attemptKey,
           dice: result.resolution.dice,
           hand: result.resolution.hand,
@@ -228,7 +236,7 @@ export function createOnlineChinchiroRoomBridge(
         return null;
       }
     },
-    async commitMyRoll(attemptKey) {
+    async commitMyRoll(attemptKey, rollId) {
       const selfId = deps.selfParticipantIdRef.current;
       if (!selfId) return false;
       try {
@@ -236,6 +244,7 @@ export function createOnlineChinchiroRoomBridge(
           sessionId: deps.sessionId,
           actorParticipantId: selfId,
           attemptKey,
+          rollId,
         });
         if (result.accepted && usesExternalService) {
           applyResolutionToUi(result.resolution);
@@ -287,6 +296,29 @@ export function createOnlineChinchiroRoomBridge(
       deps.updateTrackedRound(synced);
       service.settleCurrentRound?.();
       return true;
+    },
+    async ensureRoundSettlementPersisted(input) {
+      if (!service.ensureSettlementPersisted) {
+        const message =
+          "外部サービスがホスト遷移・復旧時の精算確認に未対応のため、旧経路への保存を遮断しました";
+        deps.setError(message);
+        return { persisted: false, reason: "SETTLEMENT_UNSUPPORTED", message };
+      }
+      try {
+        const result = await service.ensureSettlementPersisted({
+          sessionId: deps.sessionId,
+          targetRoundNo: input.targetRoundNo,
+          pendingSettlement: input.pendingSettlement,
+        });
+        if (!result.persisted && result.message) {
+          deps.setError(result.message);
+        }
+        return result;
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : "精算の保存に失敗しました";
+        deps.setError(message);
+        return { persisted: false, reason: "PERSIST_FAILED", message };
+      }
     },
     resetPending() {
       service.resetPending();
