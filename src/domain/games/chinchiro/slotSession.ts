@@ -16,6 +16,12 @@ import {
   resolveRespinPlan,
   rollFreezeExemption,
 } from "@/domain/games/chinchiro/freeze";
+import {
+  type ChinchiroHandRateSetting,
+  resolveVitaFrequency,
+  rollThreeDiceWithSettings,
+} from "@/domain/games/chinchiro/gameSettings";
+import type { VitaFrequencyPreset } from "@/domain/games/chinchiro/gameSettings.data";
 import type {
   PresentationCue,
   ReelIndex,
@@ -26,12 +32,7 @@ import {
   resolvePresentationFrequency,
 } from "@/domain/games/chinchiro/presentationFrequency";
 import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
-import {
-  detectReach,
-  type ReachType,
-  type Rng,
-  rollThreeDice,
-} from "@/domain/games/chinchiro/probability";
+import { detectReach, type ReachType, type Rng } from "@/domain/games/chinchiro/probability";
 import {
   type ChinchiroHand,
   type DiceRoll,
@@ -73,6 +74,8 @@ export interface SlotSpinConfig {
   readonly allowVita: boolean;
   readonly vitaTriggerRate?: number;
   readonly presentationFrequency?: PresentationFrequency;
+  readonly chinchiroRates?: ChinchiroHandRateSetting;
+  readonly vitaFrequency?: VitaFrequencyPreset;
 }
 
 export interface SlotSpinState {
@@ -268,14 +271,15 @@ function handleSpinStart(
   const frequency = resolvePresentationFrequency(config.presentationFrequency);
   const internalDice: DiceRoll = predeterminedDice
     ? [predeterminedDice[0], predeterminedDice[1], predeterminedDice[2]]
-    : rollThreeDice(rng);
+    : rollThreeDiceWithSettings(config.chinchiroRates, rng);
   const internalHand = evaluateHand(internalDice);
   const freezeTargetDie = rollFreezeExemption(internalDice, rng);
   const freezeExempt = freezeTargetDie !== null;
+  const vitaFrequency = resolveVitaFrequency(config.allowVita, config.vitaFrequency);
   const vitaPlanned =
     predeterminedDice !== undefined
       ? false
-      : rollPlannedVita(internalHand, config.allowVita, freezeExempt, rng);
+      : rollPlannedVita(internalHand, config.allowVita, freezeExempt, rng, vitaFrequency);
   const resolvedPresentationRng = presentationRng ?? derivePresentationRng(rng());
   const plannedFreeze =
     freezeTargetDie !== null && frequency !== "none"
