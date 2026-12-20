@@ -168,6 +168,27 @@ const RoomEventSchema = z.discriminatedUnion("type", [
     participantId: z.string().uuid(),
     isReply: z.boolean().optional(),
   }),
+  z.object({
+    type: z.literal("CHINCHIRO_SYNC_REQUEST"),
+    roundNo: z.number().int().min(1),
+    requesterParticipantId: z.string().uuid(),
+  }),
+  z.object({
+    type: z.literal("CHINCHIRO_STATE_SYNC"),
+    roundNo: z.number().int().min(1),
+    parentId: z.string().uuid(),
+    childIds: z.array(z.string().uuid()).min(1).max(16),
+    rolls: z
+      .array(
+        z.object({
+          actorParticipantId: z.string().uuid(),
+          rollIndex: z.number().int().min(0).max(4),
+          dice: z.tuple([DieValueSchema, DieValueSchema, DieValueSchema]),
+        }),
+      )
+      .min(1)
+      .max(85),
+  }),
 ]);
 
 export interface AppUserRecord {

@@ -6,7 +6,7 @@ import {
   type RoundLineup,
   resolveParticipantTableStatus,
 } from "@/domain/session/participation";
-import { resolveParticipantColor } from "@/domain/session/playerColors";
+import { resolveParticipantColor, resolveRosterCardColors } from "@/domain/session/playerColors";
 import { PARENT_GOLD_DECORATION } from "@/domain/session/playerColors.data";
 import type { ParticipantRecord } from "@/infrastructure/db/mappers";
 
@@ -56,27 +56,44 @@ export function OnlineParticipantRoster({
           betMode: "fixed",
           baseBet,
         });
+        const isSpectating = status === "spectating";
         const playerColor = resolveParticipantColor(participant, index);
-        const showParentDecoration = isParent && status !== "spectating";
+        const showParentDecoration = isParent && !isSpectating;
+        const cardColors = resolveRosterCardColors(playerColor, {
+          isSpectating,
+          isParent: showParentDecoration,
+        });
         const cardView = (
           <View
             style={[
               styles.memberCard,
               {
-                backgroundColor: playerColor.solid,
+                backgroundColor: cardColors.backgroundColor,
                 borderWidth: 1.5,
-                borderColor: showParentDecoration
-                  ? PARENT_GOLD_DECORATION.grooveBg
-                  : playerColor.border,
+                borderStyle: cardColors.borderStyle,
+                borderColor: cardColors.borderColor,
+                opacity: cardColors.cardOpacity,
               },
               showParentDecoration && styles.memberCardParentInner,
-              status === "spectating" && styles.memberCardSpectating,
             ]}
           >
             <View style={styles.memberHeader}>
-              <Text numberOfLines={1} style={[styles.memberName, { color: playerColor.onSolid }]}>
-                {participant.displayName}
-              </Text>
+              <View style={styles.memberNameRow}>
+                {isSpectating && (
+                  <View
+                    style={[
+                      styles.spectatingColorDot,
+                      { backgroundColor: playerColor.solid, borderColor: playerColor.gem.edge },
+                    ]}
+                  />
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={[styles.memberName, { color: cardColors.nameColor }]}
+                >
+                  {participant.displayName}
+                </Text>
+              </View>
               <View style={styles.badges}>
                 <StatusBadge status={status} />
                 {showParentDecoration && (
@@ -135,14 +152,24 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 4,
   },
-  memberCardSpectating: {
-    opacity: 0.62,
-  },
   memberHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     gap: 8,
+  },
+  memberNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 1,
+  },
+  spectatingColorDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexShrink: 0,
   },
   memberName: {
     fontSize: 15,

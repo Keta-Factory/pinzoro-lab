@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import type {
   CommitOnlineChinchiroRollResult,
+  OnlineChinchiroDiceRoller,
   OnlineChinchiroService,
 } from "@/application/onlineChinchiro/onlineChinchiroContract";
+import {
+  buildOnlineChinchiroStateSyncPayload,
+  resolveActiveChinchiroTurnMeta,
+  resolveTurnBannerAckSyncAction,
+} from "@/domain/games/chinchiro/onlineChinchiroSync";
 import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
 import {
   createInitialOnlineTurnBannerGateState,
@@ -11,6 +17,7 @@ import {
 } from "@/domain/games/chinchiro/onlineTurnBannerGate";
 import { createChinchiroRound } from "@/domain/games/chinchiro/roundState";
 import { buildChinchiroTurnKey } from "@/domain/games/chinchiro/turnBanner";
+import { reconcileTrackedRoundWithSnapshot } from "@/domain/session/onlineRoundSync";
 import { createOnlineChinchiroRoomBridge } from "@/features/online/onlineChinchiroRoomAdapter";
 import type { RoomEvent } from "@/infrastructure/db/mappers";
 import type { RoomSnapshot } from "@/infrastructure/db/sessionRepository";
@@ -81,11 +88,7 @@ function createBridgeHarness(options?: {
   readonly isHost?: boolean;
   readonly selfParticipantId?: string;
   readonly bannerReady?: boolean;
-  readonly rollDice?: () => readonly [
-    1 | 2 | 3 | 4 | 5 | 6,
-    1 | 2 | 3 | 4 | 5 | 6,
-    1 | 2 | 3 | 4 | 5 | 6,
-  ];
+  readonly rollDice?: OnlineChinchiroDiceRoller;
   readonly service?: OnlineChinchiroService;
 }) {
   const snapshotRef = { current: createSnapshot() as RoomSnapshot | null };
@@ -148,6 +151,7 @@ function createBridgeHarness(options?: {
   const events: string[] = [];
   const errors: (string | null)[] = [];
 
+  const requestStateSync = vi.fn();
   const bridge = createOnlineChinchiroRoomBridge({
     sessionId: "session-1",
     isHostRef: { current: options?.isHost ?? true },
@@ -157,8 +161,15 @@ function createBridgeHarness(options?: {
     snapshotRef,
     trackedRoundRef,
     turnBannerGateRef,
+    requestStateSync,
     updateTrackedRound: (next) => {
       trackedRoundRef.current = next;
+      const meta = resolveActiveChinchiroTurnMeta(next);
+      turnBannerGateRef.current = syncOnlineTurnBannerGate(
+        turnBannerGateRef.current,
+        meta.turnKey,
+        meta.requiredParticipantIds,
+      );
     },
     setLastEventText: (text) => {
       events.push(text);
@@ -175,6 +186,8 @@ function createBridgeHarness(options?: {
 
   return {
     bridge,
+    requestStateSync,
+    turnBannerGateRef,
     snapshotRef,
     trackedRoundRef,
     broadcasted,
@@ -230,6 +243,157 @@ describe("onlineChinchiroRoomAdapter", () => {
     ]);
     expect(harness.recordOnlineRound).toHaveBeenCalledTimes(1);
     expect(harness.refreshUntilSettledSynced).toHaveBeenCalledWith(1);
+  });
+
+  it("同一試行の並行抽選・確定と配信の再受信で履歴を重複させず、再入室後は次の投数から続ける", async () => {
+    const rollDice = vi.fn(() => [1, 4, 6] as const);
+    const { bridge, trackedRoundRef, broadcasted } = createBridgeHarness({ rollDice });
+    const key = `1:${P1}:0`;
+    const rolls = await Promise.all([bridge.requestMyRoll(key), bridge.requestMyRoll(key)]);
+    expect(rolls[0]?.dice).toEqual([1, 4, 6]);
+    expect(rolls[1]).toEqual(rolls[0]);
+    expect(rollDice).toHaveBeenCalledTimes(1);
+    const firstRollId = rolls[0]?.rollId ?? "";
+    expect(
+      await Promise.all([
+        bridge.commitMyRoll(key, firstRollId),
+        bridge.commitMyRoll(key, firstRollId),
+      ]),
+    ).toEqual([true, false]);
+    expect(broadcasted).toHaveLength(1);
+    const event = broadcasted[0];
+    if (event?.type !== "ROLL_COMPLETED") throw new Error("出目が未送信");
+    expect(await bridge.applyRemoteRoll(event)).toBe(false);
+    const payload = buildOnlineChinchiroStateSyncPayload(trackedRoundRef.current);
+    if (!payload) throw new Error("同期履歴がありません");
+    expect(payload.rolls).toEqual([{ actorParticipantId: P1, rollIndex: 0, dice: [1, 4, 6] }]);
+    expect(
+      resolveTurnBannerAckSyncAction({
+        trackedRound: trackedRoundRef.current,
+        eventTurnKey: `1:PARENT_TURN:${P1}`,
+        eventParticipantId: P2,
+        selfParticipantId: P1,
+      }),
+    ).toBe("send_state");
+    const resumed = createBridgeHarness({ bannerReady: false, rollDice: () => [4, 5, 6] });
+    expect(resumed.bridge.applyStateSync(payload)).toBe(true);
+    expect(await resumed.bridge.requestMyRoll(key)).toBeNull();
+    const secondKey = `1:${P1}:1`;
+    const secondRoll = await resumed.bridge.requestMyRoll(secondKey);
+    expect(secondRoll?.dice).toEqual([4, 5, 6]);
+    expect(resumed.bridge.applyStateSync(payload)).toBe(false);
+    expect(await resumed.bridge.commitMyRoll(secondKey, secondRoll?.rollId ?? "")).toBe(true);
+    expect(resumed.trackedRoundRef.current?.chinchiroRolls?.map((r) => r.rollIndex)).toEqual([
+      0, 1,
+    ]);
+    expect(resumed.trackedRoundRef.current?.round.state.phase).toBe("CHILD_TURNS");
+  });
+
+  it("先行した子の出目で同期要求し、親の投数を復元して子の全員確認まで待つ", async () => {
+    const h = createBridgeHarness({ selfParticipantId: P2, rollDice: () => [1, 1, 1] });
+    const child = { actorParticipantId: P2, roundNo: 1, rollIndex: 0, dice: [1, 1, 1] as const };
+    const peer = createBridgeHarness();
+    expect(await peer.bridge.applyRemoteRoll(child)).toBe(false);
+    expect(peer.requestStateSync).toHaveBeenCalledWith(1);
+    expect(
+      await peer.bridge.applyRemoteRoll({
+        actorParticipantId: P1,
+        roundNo: 1,
+        rollIndex: 1,
+        dice: [4, 5, 6],
+      }),
+    ).toBe(true);
+    const payload = buildOnlineChinchiroStateSyncPayload(peer.trackedRoundRef.current);
+    if (!payload) throw new Error("同期履歴がありません");
+    expect(payload.rolls[0]?.rollIndex).toBe(1);
+    expect(h.bridge.applyStateSync(payload)).toBe(true);
+    const key = `1:${P2}:0`;
+    const ack = (participantId: string) => {
+      h.turnBannerGateRef.current = recordOnlineTurnBannerAck(h.turnBannerGateRef.current, {
+        participantId,
+        turnKey: `1:CHILD_TURNS:${P2}`,
+        requiredParticipantIds: [P1, P2],
+      });
+    };
+    ack(P2);
+    expect(await h.bridge.requestMyRoll(key)).toBeNull();
+    ack(P1);
+    const childRoll = await h.bridge.requestMyRoll(key);
+    expect(childRoll?.dice).toEqual([1, 1, 1]);
+    expect(await h.bridge.commitMyRoll(key, childRoll?.rollId ?? "")).toBe(true);
+    await h.flushSettlements();
+    expect(h.recordOnlineRound).toHaveBeenCalledTimes(1);
+    expect(h.trackedRoundRef.current?.chinchiroRolls).toHaveLength(2);
+  });
+
+  it("精算済みの同期で保留した抽選を破棄し、重複同期と遅延確定でも精算は一度だけ", async () => {
+    const h = createBridgeHarness({ rollDice: () => [1, 4, 6] });
+    const key = `1:${P1}:0`;
+    const pendingRoll = await h.bridge.requestMyRoll(key);
+    expect(pendingRoll).not.toBeNull();
+    const payload = {
+      roundNo: 1,
+      parentId: P1,
+      childIds: [P2],
+      rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 1, 1] as const }],
+    };
+    expect(h.bridge.applyStateSync(payload)).toBe(true);
+    expect(h.bridge.applyStateSync(payload)).toBe(false);
+    expect(await h.bridge.commitMyRoll(key, pendingRoll?.rollId ?? "")).toBe(false);
+    await h.flushSettlements();
+    expect(h.trackedRoundRef.current?.chinchiroRolls).toEqual(payload.rolls);
+    expect(h.broadcasted.map((e) => e.type)).toEqual(["ROUND_SETTLED"]);
+    expect(h.recordOnlineRound).toHaveBeenCalledTimes(1);
+  });
+
+  it("切断中に次局へ進んだら再取得した親子で同期し、旧局の出目を反映しない", async () => {
+    const h = createBridgeHarness({ isHost: false });
+    const previous = {
+      roundNo: 1,
+      parentId: P1,
+      childIds: [P2],
+      rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 1, 1] as const }],
+    };
+    expect(h.bridge.applyStateSync(previous)).toBe(true);
+    const snapshot = createSnapshot();
+    const lineup = {
+      roundNo: 2,
+      cycleNo: 1,
+      gameType: "chinchiro" as const,
+      parentId: P2,
+      childIds: [P1],
+      baseBet: 100,
+    };
+    h.snapshotRef.current = {
+      ...snapshot,
+      roundCount: 1,
+      session: {
+        ...snapshot.session,
+        settings: { ...snapshot.session.settings, activeRoundLineup: lineup },
+      },
+    };
+    h.trackedRoundRef.current = reconcileTrackedRoundWithSnapshot(h.trackedRoundRef.current, {
+      sessionStatus: "playing",
+      gameType: "chinchiro",
+      roundCount: 1,
+      baseBet: 100,
+      maxRolls: 3,
+      participants: snapshot.participants,
+      lastRound: { parentParticipantId: P1, cycleNo: 1 },
+      persistedLineup: lineup,
+    });
+    expect(h.bridge.applyStateSync(previous)).toBe(false);
+    expect(
+      h.bridge.applyStateSync({
+        ...lineup,
+        rolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [4, 5, 6] }],
+      }),
+    ).toBe(true);
+    expect(resolveActiveChinchiroTurnMeta(h.trackedRoundRef.current).turnKey).toBe(
+      `2:CHILD_TURNS:${P1}`,
+    );
+    expect(await h.bridge.requestMyRoll(`2:${P1}:0`)).toBeNull();
+    expect(h.broadcasted).toEqual([]);
   });
 
   it("交代バナー未確認時は抽選要求を拒否する", async () => {
@@ -485,5 +649,33 @@ describe("onlineChinchiroRoomAdapter", () => {
     const harness = createBridgeHarness({ service });
     expect(await harness.bridge.requestMyRoll(`01:${P1}:0`)).toBeNull();
     expect(requestRoll).not.toHaveBeenCalled();
+  });
+
+  it("非同期requestMyRollの解決待ち中にapplyStateSyncが割り込むと古い抽選結果を破棄する", async () => {
+    let resolveDice!: (
+      dice: readonly [1 | 2 | 3 | 4 | 5 | 6, 1 | 2 | 3 | 4 | 5 | 6, 1 | 2 | 3 | 4 | 5 | 6],
+    ) => void;
+    const harness = createBridgeHarness({
+      rollDice: () =>
+        new Promise((resolve) => {
+          resolveDice = resolve;
+        }),
+    });
+
+    const inFlight = harness.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(
+      harness.bridge.applyStateSync({
+        roundNo: 1,
+        parentId: P1,
+        childIds: [P2],
+        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 4, 6] }],
+      }),
+    ).toBe(true);
+    resolveDice([1, 1, 1]);
+
+    expect(await inFlight).toBeNull();
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, `1:${P1}:0#1`)).toBe(false);
+    expect(resolveActiveChinchiroTurnMeta(harness.trackedRoundRef.current).rollsUsed).toBe(1);
+    expect(harness.trackedRoundRef.current?.chinchiroRolls).toHaveLength(1);
   });
 });

@@ -3,7 +3,7 @@ import { ChipStackView } from "@/components/ChipStackView";
 import { CASINO_THEME } from "@/components/casino/theme.data";
 import { PlayerRoleBadge } from "@/components/PlayerColorBadge";
 import { type RoundLineup, resolveParticipantTableStatus } from "@/domain/session/participation";
-import { resolveParticipantColor } from "@/domain/session/playerColors";
+import { resolveParticipantColor, resolveRosterCardColors } from "@/domain/session/playerColors";
 import { PARENT_GOLD_DECORATION } from "@/domain/session/playerColors.data";
 import type { SessionState } from "@/domain/session/session";
 
@@ -51,24 +51,39 @@ export function LocalMemberRosterCard({
   const isBetShortage = tableStatus === "bet_shortage" || shortageIds.includes(participant.id);
   const playerColor = resolveParticipantColor(participant, index);
   const showParentDecoration = !isSpectating && isParent;
+  const cardColors = resolveRosterCardColors(playerColor, {
+    isSpectating,
+    isParent: showParentDecoration,
+  });
 
   const cardView = (
     <View
       style={[
         styles.playerCard,
         {
-          backgroundColor: playerColor.solid,
+          backgroundColor: cardColors.backgroundColor,
           borderWidth: 1.5,
-          borderColor: showParentDecoration ? PARENT_GOLD_DECORATION.grooveBg : playerColor.border,
+          borderStyle: cardColors.borderStyle,
+          borderColor: cardColors.borderColor,
+          opacity: cardColors.cardOpacity,
         },
         showParentDecoration && styles.playerCardParentInner,
-        isSpectating && styles.playerCardSpectating,
       ]}
     >
       <View style={styles.playerHeader}>
-        <Text numberOfLines={1} style={[styles.playerName, { color: playerColor.onSolid }]}>
-          {participant.displayName}
-        </Text>
+        <View style={styles.playerNameRow}>
+          {isSpectating && (
+            <View
+              style={[
+                styles.spectatingColorDot,
+                { backgroundColor: playerColor.solid, borderColor: playerColor.gem.edge },
+              ]}
+            />
+          )}
+          <Text numberOfLines={1} style={[styles.playerName, { color: cardColors.nameColor }]}>
+            {participant.displayName}
+          </Text>
+        </View>
         <View style={styles.badges}>
           {isSpectating && <Text style={[styles.badgeBase, styles.spectatingBadge]}>観戦中</Text>}
           {isPendingReturn && (
@@ -119,12 +134,24 @@ const styles = StyleSheet.create({
     padding: 2.5,
   },
   playerCardParentInner: { borderRadius: 13 },
-  playerCardSpectating: { opacity: 0.58 },
   playerHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     gap: 8,
+  },
+  playerNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 1,
+  },
+  spectatingColorDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexShrink: 0,
   },
   playerName: { fontSize: 15, fontWeight: "800", flexShrink: 1 },
   badges: {

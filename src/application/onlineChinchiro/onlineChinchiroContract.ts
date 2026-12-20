@@ -111,6 +111,7 @@ export type ApplyIncomingOnlineChinchiroRollResult =
     };
 
 export interface OnlineChinchiroEventSummary {
+  readonly rollIndex: number;
   readonly actorParticipantId: string;
   readonly actorDisplayName: string;
   readonly dice: DiceRoll;
@@ -199,6 +200,7 @@ export interface OnlineChinchiroService {
   applyRemoteRoll(
     input: IncomingOnlineChinchiroRollEvent,
   ): Promise<ApplyIncomingOnlineChinchiroRollResult>;
+  settleCurrentRound?(): boolean;
   ensureSettlementPersisted?(
     input: EnsureOnlineChinchiroSettlementRequest,
   ): Promise<EnsureOnlineChinchiroSettlementResult>;

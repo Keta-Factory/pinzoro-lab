@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createInitialOnlineTurnBannerGateState,
   formatOnlineTurnBannerWaitingText,
+  hasRecordedOnlineTurnBannerAck,
   recordOnlineTurnBannerAck,
   resolveOnlineTurnBannerGateStatus,
   shouldReplyToOnlineTurnBannerAck,
@@ -308,7 +309,43 @@ describe("onlineTurnBannerGate", () => {
     );
   });
 
-  it("shouldReplyToOnlineTurnBannerAck は自端末確認済みの同一ターンで他者の非応答ACKにのみ1回応答しループしない", () => {
+  it("shouldReplyToOnlineTurnBannerAck は初投後を含め実記録済みACKを保持する同一ターンで他者の非応答ACKにのみ応答しループしない", () => {
+    const initial = syncOnlineTurnBannerGate(createInitialOnlineTurnBannerGateState(), TURN_1);
+    const withP1Ack = recordOnlineTurnBannerAck(initial, {
+      turnKey: TURN_1,
+      participantId: "p1",
+      requiredParticipantIds: THREE_PLAYERS,
+    });
+
+    expect(
+      hasRecordedOnlineTurnBannerAck(withP1Ack, {
+        turnKey: TURN_1,
+        participantId: "p1",
+        requiredParticipantIds: THREE_PLAYERS,
+      }),
+    ).toBe(true);
+    expect(
+      hasRecordedOnlineTurnBannerAck(withP1Ack, {
+        turnKey: TURN_1,
+        participantId: "p2",
+        requiredParticipantIds: THREE_PLAYERS,
+      }),
+    ).toBe(false);
+    expect(
+      hasRecordedOnlineTurnBannerAck(withP1Ack, {
+        turnKey: TURN_1,
+        participantId: "spectator-99",
+        requiredParticipantIds: THREE_PLAYERS,
+      }),
+    ).toBe(false);
+    expect(
+      hasRecordedOnlineTurnBannerAck(withP1Ack, {
+        turnKey: TURN_2,
+        participantId: "p1",
+        requiredParticipantIds: THREE_PLAYERS,
+      }),
+    ).toBe(false);
+
     expect(
       shouldReplyToOnlineTurnBannerAck({
         activeTurnKey: TURN_1,
@@ -316,8 +353,12 @@ describe("onlineTurnBannerGate", () => {
         eventParticipantId: "p2",
         eventIsReply: false,
         selfParticipantId: "p1",
-        selfAcknowledged: true,
-        rollsUsed: 0,
+        hasRecordedSelfAck: hasRecordedOnlineTurnBannerAck(withP1Ack, {
+          turnKey: TURN_1,
+          participantId: "p1",
+          requiredParticipantIds: THREE_PLAYERS,
+        }),
+        requiredParticipantIds: THREE_PLAYERS,
       }),
     ).toBe(true);
 
@@ -328,8 +369,8 @@ describe("onlineTurnBannerGate", () => {
         eventParticipantId: "p2",
         eventIsReply: true,
         selfParticipantId: "p1",
-        selfAcknowledged: true,
-        rollsUsed: 0,
+        hasRecordedSelfAck: true,
+        requiredParticipantIds: THREE_PLAYERS,
       }),
     ).toBe(false);
 
@@ -339,8 +380,8 @@ describe("onlineTurnBannerGate", () => {
         eventTurnKey: TURN_1,
         eventParticipantId: "p1",
         selfParticipantId: "p1",
-        selfAcknowledged: true,
-        rollsUsed: 0,
+        hasRecordedSelfAck: true,
+        requiredParticipantIds: THREE_PLAYERS,
       }),
     ).toBe(false);
 
@@ -350,8 +391,8 @@ describe("onlineTurnBannerGate", () => {
         eventTurnKey: TURN_1,
         eventParticipantId: "p2",
         selfParticipantId: "p1",
-        selfAcknowledged: false,
-        rollsUsed: 0,
+        hasRecordedSelfAck: false,
+        requiredParticipantIds: THREE_PLAYERS,
       }),
     ).toBe(false);
 
@@ -361,8 +402,8 @@ describe("onlineTurnBannerGate", () => {
         eventTurnKey: TURN_2,
         eventParticipantId: "p2",
         selfParticipantId: "p1",
-        selfAcknowledged: true,
-        rollsUsed: 0,
+        hasRecordedSelfAck: true,
+        requiredParticipantIds: THREE_PLAYERS,
       }),
     ).toBe(false);
 
@@ -370,11 +411,55 @@ describe("onlineTurnBannerGate", () => {
       shouldReplyToOnlineTurnBannerAck({
         activeTurnKey: TURN_1,
         eventTurnKey: TURN_1,
-        eventParticipantId: "p2",
+        eventParticipantId: "spectator-99",
         selfParticipantId: "p1",
-        selfAcknowledged: true,
-        rollsUsed: 1,
+        hasRecordedSelfAck: true,
+        requiredParticipantIds: THREE_PLAYERS,
       }),
     ).toBe(false);
+  });
+
+  it("防御境界: rollsUsed>0でも未記録端末は実記録ACKなしで応答せず、pendingバッファは上限で切り詰められる", () => {
+    const unacked = syncOnlineTurnBannerGate(createInitialOnlineTurnBannerGateState(), TURN_1);
+    const statusAfterRoll = resolveOnlineTurnBannerGateStatus(unacked, {
+      turnKey: TURN_1,
+      requiredParticipantIds: THREE_PLAYERS,
+      selfParticipantId: "p2",
+      rollsUsed: 1,
+    });
+    expect(statusAfterRoll.isReady).toBe(true);
+    expect(
+      hasRecordedOnlineTurnBannerAck(unacked, {
+        turnKey: TURN_1,
+        participantId: "p2",
+        requiredParticipantIds: THREE_PLAYERS,
+      }),
+    ).toBe(false);
+    expect(
+      shouldReplyToOnlineTurnBannerAck({
+        activeTurnKey: TURN_1,
+        eventTurnKey: TURN_1,
+        eventParticipantId: "p1",
+        selfParticipantId: "p2",
+        hasRecordedSelfAck: hasRecordedOnlineTurnBannerAck(unacked, {
+          turnKey: TURN_1,
+          participantId: "p2",
+          requiredParticipantIds: THREE_PLAYERS,
+        }),
+        requiredParticipantIds: THREE_PLAYERS,
+      }),
+    ).toBe(false);
+
+    let buffered = unacked;
+    for (let i = 1; i <= 6; i += 1) {
+      buffered = recordOnlineTurnBannerAck(buffered, {
+        turnKey: `${i}:CHILD_TURNS:p2`,
+        participantId: "p1",
+        requiredParticipantIds: THREE_PLAYERS,
+      });
+    }
+    expect(Object.keys(buffered.pendingAcksByTurnKey)).toHaveLength(4);
+    expect(buffered.pendingAcksByTurnKey["1:CHILD_TURNS:p2"]).toBeUndefined();
+    expect(buffered.pendingAcksByTurnKey["6:CHILD_TURNS:p2"]).toEqual(["p1"]);
   });
 });

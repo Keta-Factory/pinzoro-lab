@@ -228,7 +228,11 @@ export function applyVerifiedRollToRound(
     return { accepted: false, reason: "TURN_MISMATCH" };
   }
   if (attempt.rollIndex !== undefined) {
-    if (attempt.rollIndex < state.rollsUsed || attempt.rollIndex >= state.maxRolls) {
+    if (
+      !Number.isInteger(attempt.rollIndex) ||
+      attempt.rollIndex < state.rollsUsed ||
+      attempt.rollIndex >= state.maxRolls
+    ) {
       return { accepted: false, reason: "ATTEMPT_MISMATCH" };
     }
     const alignedState =

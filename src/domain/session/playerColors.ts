@@ -1,4 +1,9 @@
-import { PLAYER_COLOR_PALETTE, type PlayerColorToken } from "@/domain/session/playerColors.data";
+import {
+  PARENT_GOLD_DECORATION,
+  PLAYER_COLOR_PALETTE,
+  type PlayerColorToken,
+  SPECTATING_ROSTER_CARD,
+} from "@/domain/session/playerColors.data";
 
 export interface PlayerColorSeatLike {
   readonly seatOrder?: number;
@@ -7,6 +12,14 @@ export interface PlayerColorSeatLike {
 export interface PlayerColorParticipantLike {
   readonly id: string;
   readonly seatOrder?: number;
+}
+
+export interface RosterCardColors {
+  readonly backgroundColor: string;
+  readonly borderColor: string;
+  readonly borderStyle: "solid" | "dashed";
+  readonly nameColor: string;
+  readonly cardOpacity: number;
 }
 
 export function resolvePlayerColorBySeatIndex(seatIndex: number): PlayerColorToken {
@@ -47,4 +60,26 @@ export function resolveParticipantColorById(
     return null;
   }
   return resolveParticipantColor(participant, index);
+}
+
+export function resolveRosterCardColors(
+  color: PlayerColorToken,
+  options: { readonly isSpectating: boolean; readonly isParent: boolean },
+): RosterCardColors {
+  if (options.isSpectating) {
+    return {
+      backgroundColor: SPECTATING_ROSTER_CARD.backgroundColor,
+      borderColor: color.gem.edge,
+      borderStyle: SPECTATING_ROSTER_CARD.borderStyle,
+      nameColor: SPECTATING_ROSTER_CARD.nameColor,
+      cardOpacity: SPECTATING_ROSTER_CARD.opacity,
+    };
+  }
+  return {
+    backgroundColor: color.solid,
+    borderColor: options.isParent ? PARENT_GOLD_DECORATION.grooveBg : color.border,
+    borderStyle: "solid",
+    nameColor: color.onSolid,
+    cardOpacity: 1,
+  };
 }

@@ -257,6 +257,7 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       snapshotRef,
       trackedRoundRef,
       turnBannerGateRef: { current: gate },
+      requestStateSync: vi.fn(),
       updateTrackedRound: (next) => {
         trackedRoundRef.current = next;
       },
@@ -449,6 +450,7 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       snapshotRef,
       trackedRoundRef,
       turnBannerGateRef: { current: gate },
+      requestStateSync: vi.fn(),
       updateTrackedRound: (next) => {
         trackedRoundRef.current = next;
       },
@@ -493,6 +495,7 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       snapshotRef,
       trackedRoundRef,
       turnBannerGateRef: { current: gate },
+      requestStateSync: vi.fn(),
       updateTrackedRound: (next) => {
         trackedRoundRef.current = next;
       },
@@ -555,6 +558,7 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       snapshotRef,
       trackedRoundRef,
       turnBannerGateRef: { current: gate2 },
+      requestStateSync: vi.fn(),
       updateTrackedRound: (next) => {
         trackedRoundRef.current = next;
       },

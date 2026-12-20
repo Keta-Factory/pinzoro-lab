@@ -269,6 +269,50 @@ export function resolveTurnBannerNextWakeDelayMs(
   return null;
 }
 
+export type TurnBannerWakeAction =
+  | { readonly action: "noop" }
+  | { readonly action: "reschedule" }
+  | { readonly action: "transition"; readonly nextState: TurnBannerState }
+  | { readonly action: "refresh_guard" };
+
+export function resolveTurnBannerWakeAction(input: {
+  readonly scheduled: TurnBannerState;
+  readonly current: TurnBannerState;
+  readonly isPresentationBusy: boolean;
+  readonly nowMs: number;
+}): TurnBannerWakeAction {
+  const { scheduled, current, isPresentationBusy, nowMs } = input;
+  if (scheduled.phase === "linger") {
+    if (
+      isPresentationBusy ||
+      current.phase !== "linger" ||
+      current.lastTurnKey !== scheduled.lastTurnKey ||
+      current.showAtMs !== scheduled.showAtMs
+    ) {
+      return { action: "noop" };
+    }
+    if (nowMs < current.showAtMs) {
+      return { action: "reschedule" };
+    }
+    return {
+      action: "transition",
+      nextState: transitionTurnBanner(current, { type: "LINGER_ELAPSED", nowMs }),
+    };
+  }
+  if (scheduled.phase === "visible") {
+    if (
+      isPresentationBusy ||
+      current.phase !== "visible" ||
+      current.lastTurnKey !== scheduled.lastTurnKey ||
+      current.dismissableAtMs !== scheduled.dismissableAtMs
+    ) {
+      return { action: "noop" };
+    }
+    return { action: "refresh_guard" };
+  }
+  return { action: "noop" };
+}
+
 export function shouldResetMarqueeOnTurnBannerTransition(
   prev: TurnBannerState,
   next: TurnBannerState,

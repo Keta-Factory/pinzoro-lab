@@ -13,7 +13,7 @@ export interface OnlineTurnBannerGateStatus {
 }
 
 const MAX_PENDING_TURN_KEYS = 4;
-const MAX_PENDING_PARTICIPANTS_PER_KEY = 16;
+const MAX_PENDING_PARTICIPANTS_PER_KEY = 17;
 
 export function createInitialOnlineTurnBannerGateState(): OnlineTurnBannerGateState {
   return {
@@ -108,22 +108,46 @@ export function recordOnlineTurnBannerAck(
   };
 }
 
+export function hasRecordedOnlineTurnBannerAck(
+  state: OnlineTurnBannerGateState,
+  input: {
+    readonly turnKey: string | null;
+    readonly participantId: string | null | undefined;
+    readonly requiredParticipantIds: readonly string[];
+  },
+): boolean {
+  if (input.turnKey === null || !input.participantId) {
+    return false;
+  }
+  return (
+    state.turnKey === input.turnKey &&
+    input.requiredParticipantIds.includes(input.participantId) &&
+    state.acknowledgedParticipantIds.includes(input.participantId)
+  );
+}
+
 export function shouldReplyToOnlineTurnBannerAck(input: {
   readonly activeTurnKey: string | null;
   readonly eventTurnKey: string;
   readonly eventParticipantId: string;
   readonly eventIsReply?: boolean;
   readonly selfParticipantId: string | null | undefined;
-  readonly selfAcknowledged: boolean;
-  readonly rollsUsed: number;
+  readonly hasRecordedSelfAck: boolean;
+  readonly requiredParticipantIds?: readonly string[];
 }): boolean {
-  if (input.eventIsReply === true || input.rollsUsed > 0) {
+  if (input.eventIsReply === true) {
     return false;
   }
-  if (!input.selfParticipantId || !input.selfAcknowledged) {
+  if (!input.selfParticipantId || !input.hasRecordedSelfAck) {
     return false;
   }
   if (input.activeTurnKey === null || input.activeTurnKey !== input.eventTurnKey) {
+    return false;
+  }
+  if (
+    input.requiredParticipantIds &&
+    !input.requiredParticipantIds.includes(input.eventParticipantId)
+  ) {
     return false;
   }
   return input.eventParticipantId !== input.selfParticipantId;

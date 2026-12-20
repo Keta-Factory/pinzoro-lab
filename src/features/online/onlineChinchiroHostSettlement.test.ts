@@ -276,6 +276,7 @@ function createIntegratedHarness(options?: {
     repository: { recordOnlineRound: serviceRecordFn },
     runSerializedSettlement: hostCore.runSerializedSettlement,
     refreshUntilSettledSynced: hostCore.refreshUntilSettledSynced,
+    requestStateSync: vi.fn(),
     rollDice: options?.rollDice,
     service: options?.service,
   });
@@ -464,5 +465,153 @@ describe("onlineChinchiro host settlement integration", () => {
       },
     ]);
     expect(harness.settlingStates.at(-1)).toBe(false);
+  });
+
+  it("再入室時のapplyStateSyncは滞留中の旧世代精算・遅延rollId確定・重複投球を遮断し同期後収支を一度だけ精算する", async () => {
+    let releaseBlocker!: () => void;
+    let drawCount = 0;
+    const harness = createIntegratedHarness({
+      initialTracked: {
+        roundNo: 1,
+        cycleNo: 1,
+        round: {
+          gameType: "chinchiro",
+          state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
+        },
+      },
+      rollDice: () => (drawCount++ === 0 ? [1, 1, 1] : [1, 4, 6]),
+      onAddChips: () =>
+        new Promise<void>((resolve) => {
+          releaseBlocker = resolve;
+        }),
+    });
+
+    const blockingMutation = harness.hostCore.addChips(P1, 100);
+
+    const oldRolled = await harness.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(oldRolled).not.toBeNull();
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, oldRolled?.rollId ?? "")).toBe(true);
+
+    harness.bridge.resetPending();
+    harness.trackedRoundRef.current = {
+      roundNo: 1,
+      cycleNo: 1,
+      round: {
+        gameType: "chinchiro",
+        state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
+      },
+    };
+
+    const preSyncRolled = await harness.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(preSyncRolled).not.toBeNull();
+
+    const syncPayload = {
+      roundNo: 1,
+      parentId: P1,
+      childIds: [P2],
+      rolls: [
+        { actorParticipantId: P1, rollIndex: 0, dice: [1, 4, 6] as const },
+        { actorParticipantId: P1, rollIndex: 1, dice: [1, 2, 3] as const },
+      ],
+    };
+    expect(harness.bridge.applyStateSync(syncPayload)).toBe(true);
+    expect(harness.bridge.applyStateSync(syncPayload)).toBe(false);
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, oldRolled?.rollId ?? "")).toBe(false);
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, preSyncRolled?.rollId ?? "")).toBe(false);
+    expect(
+      await harness.bridge.applyRemoteRoll({
+        actorParticipantId: P1,
+        roundNo: 1,
+        rollIndex: 0,
+        dice: [1, 4, 6],
+      }),
+    ).toBe(false);
+    expect(
+      await harness.bridge.applyRemoteRoll({
+        actorParticipantId: P1,
+        roundNo: 1,
+        rollIndex: 1,
+        dice: [1, 2, 3],
+      }),
+    ).toBe(false);
+
+    releaseBlocker();
+    await blockingMutation;
+    await harness.flushMutationQueue();
+
+    expect(harness.trackedRoundRef.current?.chinchiroRolls).toEqual(syncPayload.rolls);
+    expect(harness.servicePersisted).toEqual([
+      {
+        sessionId: "session-1",
+        gameType: "chinchiro",
+        cycleNo: 1,
+        roundNo: 1,
+        parentParticipantId: P1,
+        chipDeltas: { [P1]: -200, [P2]: 200 },
+      },
+    ]);
+
+    await harness.hostCore.nextRound();
+    expect(harness.servicePersisted).toHaveLength(1);
+    expect(harness.hostRepoRecord).not.toHaveBeenCalled();
+    expect(harness.settlingStates.at(-1)).toBe(false);
+  });
+
+  it("再入室時の途中投球同期後に旧世代rollId確定と重複ROLL_COMPLETEDを拒否し次投の正当なrollIdのみ確定・精算する", async () => {
+    let drawCount = 0;
+    const harness = createIntegratedHarness({
+      initialTracked: {
+        roundNo: 1,
+        cycleNo: 1,
+        round: {
+          gameType: "chinchiro",
+          state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
+        },
+      },
+      rollDice: () => (drawCount++ === 0 ? [4, 5, 6] : [1, 1, 1]),
+    });
+
+    const staleRolled = await harness.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(staleRolled).not.toBeNull();
+
+    expect(
+      harness.bridge.applyStateSync({
+        roundNo: 1,
+        parentId: P1,
+        childIds: [P2],
+        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 4, 6] }],
+      }),
+    ).toBe(true);
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, staleRolled?.rollId ?? "")).toBe(false);
+    expect(
+      await harness.bridge.applyRemoteRoll({
+        actorParticipantId: P1,
+        roundNo: 1,
+        rollIndex: 0,
+        dice: [1, 4, 6],
+      }),
+    ).toBe(false);
+
+    const nextRolled = await harness.bridge.requestMyRoll(`1:${P1}:1`);
+    expect(nextRolled).not.toBeNull();
+    expect(nextRolled?.rollId).not.toBe(staleRolled?.rollId);
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:1`, staleRolled?.rollId ?? "")).toBe(false);
+    expect(await harness.bridge.commitMyRoll(`1:${P1}:1`, nextRolled?.rollId ?? "")).toBe(true);
+    await harness.flushMutationQueue();
+
+    expect(harness.trackedRoundRef.current?.chinchiroRolls?.map((r) => r.rollIndex)).toEqual([
+      0, 1,
+    ]);
+    expect(harness.servicePersisted).toEqual([
+      {
+        sessionId: "session-1",
+        gameType: "chinchiro",
+        cycleNo: 1,
+        roundNo: 1,
+        parentParticipantId: P1,
+        chipDeltas: { [P1]: 500, [P2]: -500 },
+      },
+    ]);
+    expect(harness.hostRepoRecord).not.toHaveBeenCalled();
   });
 });

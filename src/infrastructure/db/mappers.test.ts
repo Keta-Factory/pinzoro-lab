@@ -472,4 +472,104 @@ describe("DB boundary mappers", () => {
       }),
     ).toThrow();
   });
+
+  it("CHINCHIRO_SYNC_REQUEST と CHINCHIRO_STATE_SYNC の妥当性を検証し不正値を拒否する", () => {
+    expect(
+      parseRoomEvent({
+        type: "CHINCHIRO_SYNC_REQUEST",
+        roundNo: 1,
+        requesterParticipantId: UUID_3,
+      }),
+    ).toEqual({
+      type: "CHINCHIRO_SYNC_REQUEST",
+      roundNo: 1,
+      requesterParticipantId: UUID_3,
+    });
+
+    expect(
+      parseRoomEvent({
+        type: "CHINCHIRO_STATE_SYNC",
+        roundNo: 2,
+        parentId: UUID_1,
+        childIds: [UUID_2, UUID_3],
+        rolls: [
+          { actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 4] },
+          { actorParticipantId: UUID_1, rollIndex: 1, dice: [4, 4, 5] },
+        ],
+      }),
+    ).toEqual({
+      type: "CHINCHIRO_STATE_SYNC",
+      roundNo: 2,
+      parentId: UUID_1,
+      childIds: [UUID_2, UUID_3],
+      rolls: [
+        { actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 4] },
+        { actorParticipantId: UUID_1, rollIndex: 1, dice: [4, 4, 5] },
+      ],
+    });
+
+    expect(() =>
+      parseRoomEvent({
+        type: "CHINCHIRO_SYNC_REQUEST",
+        roundNo: 0,
+        requesterParticipantId: UUID_3,
+      }),
+    ).toThrow();
+    expect(() =>
+      parseRoomEvent({
+        type: "CHINCHIRO_SYNC_REQUEST",
+        roundNo: 1,
+        requesterParticipantId: "not-a-uuid",
+      }),
+    ).toThrow();
+    expect(() =>
+      parseRoomEvent({
+        type: "CHINCHIRO_STATE_SYNC",
+        roundNo: 1,
+        parentId: UUID_1,
+        childIds: [UUID_2],
+        rolls: [],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseRoomEvent({
+        type: "CHINCHIRO_STATE_SYNC",
+        roundNo: 1,
+        parentId: UUID_1,
+        childIds: [],
+        rolls: [{ actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 4] }],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseRoomEvent({
+        type: "CHINCHIRO_STATE_SYNC",
+        roundNo: 1,
+        parentId: UUID_1,
+        childIds: [UUID_2],
+        rolls: [{ actorParticipantId: UUID_1, rollIndex: 5, dice: [1, 2, 4] }],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseRoomEvent({
+        type: "CHINCHIRO_STATE_SYNC",
+        roundNo: 1,
+        parentId: UUID_1,
+        childIds: [UUID_2],
+        rolls: [{ actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 7] }],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseRoomEvent({
+        type: "CHINCHIRO_STATE_SYNC",
+        roundNo: 1,
+        parentId: UUID_1,
+        childIds: [UUID_2],
+        rolls: Array.from({ length: 86 }, () => ({
+          actorParticipantId: UUID_1,
+          rollIndex: 0,
+          dice: [1, 2, 4],
+        })),
+      }),
+    ).toThrow();
+  });
 });

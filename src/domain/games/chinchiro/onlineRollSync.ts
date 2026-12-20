@@ -9,7 +9,14 @@ import {
   getChinchiroTurnPlayerId,
   parseChinchiroRollAttemptKey,
 } from "@/domain/games/chinchiro/roundState";
+import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 import type { GameType } from "@/domain/session/session";
+
+export interface VerifiedChinchiroRollRecord {
+  readonly actorParticipantId: string;
+  readonly rollIndex: number;
+  readonly dice: DiceRoll;
+}
 
 export interface TrackedActiveRound {
   readonly roundNo: number;
@@ -17,6 +24,7 @@ export interface TrackedActiveRound {
   readonly dealVersion?: number;
   readonly chinchiroRates?: ChinchiroHandRateSetting;
   readonly round: ActiveRound;
+  readonly chinchiroRolls?: readonly VerifiedChinchiroRollRecord[];
 }
 
 export interface SnapshotRoundSyncInput {

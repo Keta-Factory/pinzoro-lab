@@ -181,3 +181,10 @@ export const PARENT_GOLD_DECORATION = {
   badgeBg: "#F3C865",
   badgeText: "#1D1206",
 } as const;
+
+export const SPECTATING_ROSTER_CARD = {
+  backgroundColor: "#1D1A24",
+  nameColor: "#F3F4F6",
+  borderStyle: "dashed",
+  opacity: 1,
+} as const;

@@ -3,8 +3,62 @@ import {
   resolveParticipantColor,
   resolveParticipantColorById,
   resolvePlayerColorBySeatIndex,
+  resolveRosterCardColors,
 } from "@/domain/session/playerColors";
 import { PARENT_GOLD_DECORATION, PLAYER_COLOR_PALETTE } from "@/domain/session/playerColors.data";
+
+function parseHex(hex: string): readonly [number, number, number] {
+  const normalized = hex.replace("#", "");
+  return [
+    Number.parseInt(normalized.slice(0, 2), 16),
+    Number.parseInt(normalized.slice(2, 4), 16),
+    Number.parseInt(normalized.slice(4, 6), 16),
+  ];
+}
+
+function parseColorOn(
+  color: string,
+  backdrop: readonly [number, number, number],
+): readonly [number, number, number] {
+  if (color.startsWith("#")) return parseHex(color);
+  const match = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/.exec(color);
+  if (!match) throw new Error(`Unsupported color: ${color}`);
+  const alpha = Number(match[4]);
+  return [
+    Math.round(Number(match[1]) * alpha + backdrop[0] * (1 - alpha)),
+    Math.round(Number(match[2]) * alpha + backdrop[1] * (1 - alpha)),
+    Math.round(Number(match[3]) * alpha + backdrop[2] * (1 - alpha)),
+  ];
+}
+
+function compositeWithOpacity(
+  fg: readonly [number, number, number],
+  bg: readonly [number, number, number],
+  opacity: number,
+): readonly [number, number, number] {
+  return [
+    Math.round(fg[0] * opacity + bg[0] * (1 - opacity)),
+    Math.round(fg[1] * opacity + bg[1] * (1 - opacity)),
+    Math.round(fg[2] * opacity + bg[2] * (1 - opacity)),
+  ];
+}
+
+function rgbToLuminance(rgb: readonly [number, number, number]): number {
+  const channels = rgb.map((value) => {
+    const srgb = value / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0);
+}
+
+function contrast(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+): number {
+  const l1 = rgbToLuminance(a);
+  const l2 = rgbToLuminance(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
 
 describe("playerColors", () => {
   it("先頭5色を赤・青・黄・紫・緑の順で定義し、6〜8色目も重複しない", () => {
@@ -28,46 +82,6 @@ describe("playerColors", () => {
   });
 
   it("全8色の solid・gem 各層・onSolidMuted・子バッジと親バッジが WCAG AA (4.5:1) 以上のコントラストを満たす", () => {
-    const parseHex = (hex: string): readonly [number, number, number] => {
-      const normalized = hex.replace("#", "");
-      return [
-        Number.parseInt(normalized.slice(0, 2), 16),
-        Number.parseInt(normalized.slice(2, 4), 16),
-        Number.parseInt(normalized.slice(4, 6), 16),
-      ];
-    };
-    const parseColorOn = (
-      color: string,
-      backdrop: readonly [number, number, number],
-    ): readonly [number, number, number] => {
-      if (color.startsWith("#")) return parseHex(color);
-      const match = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/.exec(color);
-      if (!match) throw new Error(`Unsupported color: ${color}`);
-      const alpha = Number(match[4]);
-      return [
-        Math.round(Number(match[1]) * alpha + backdrop[0] * (1 - alpha)),
-        Math.round(Number(match[2]) * alpha + backdrop[1] * (1 - alpha)),
-        Math.round(Number(match[3]) * alpha + backdrop[2] * (1 - alpha)),
-      ];
-    };
-    const rgbToLuminance = (rgb: readonly [number, number, number]): number => {
-      const channels = rgb.map((value) => {
-        const srgb = value / 255;
-        return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-      });
-      return (
-        0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0)
-      );
-    };
-    const contrast = (
-      a: readonly [number, number, number],
-      b: readonly [number, number, number],
-    ): number => {
-      const l1 = rgbToLuminance(a);
-      const l2 = rgbToLuminance(b);
-      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-    };
-
     for (const token of PLAYER_COLOR_PALETTE) {
       const solidRgb = parseHex(token.solid);
       const gemHighlightRgb = parseHex(token.gem.highlight);
@@ -104,6 +118,34 @@ describe("playerColors", () => {
     ).toBeGreaterThanOrEqual(4.5);
     for (const stop of PARENT_GOLD_DECORATION.badgeGradientStops) {
       expect(contrast(parentBadgeTextRgb, parseHex(stop))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("全8色の通常・観戦ロスターカードが cardOpacity 合成後も WCAG AA (4.5:1) 以上を満たす", () => {
+    const screenBackdrops = [
+      { name: "online", rgb: parseHex("#111827") },
+      { name: "local", rgb: parseHex("#160A10") },
+    ] as const;
+
+    for (const token of PLAYER_COLOR_PALETTE) {
+      for (const isSpectating of [false, true] as const) {
+        const card = resolveRosterCardColors(token, {
+          isSpectating,
+          isParent: !isSpectating && token.id === "red",
+        });
+        expect(card.cardOpacity).toBe(1);
+        expect(card.borderStyle).toBe(isSpectating ? "dashed" : "solid");
+        const rawBg = parseHex(card.backgroundColor);
+        const rawName = parseHex(card.nameColor);
+        for (const backdrop of screenBackdrops) {
+          const effectiveBg = compositeWithOpacity(rawBg, backdrop.rgb, card.cardOpacity);
+          const effectiveName = compositeWithOpacity(rawName, backdrop.rgb, card.cardOpacity);
+          expect(
+            contrast(effectiveName, effectiveBg),
+            `${token.id} spectating=${String(isSpectating)} backdrop=${backdrop.name}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
     }
   });
 

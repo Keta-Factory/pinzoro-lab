@@ -125,6 +125,7 @@ export function buildEventSummary(
   const actorId = resolution.attempt.actorParticipantId;
   return {
     actorParticipantId: actorId,
+    rollIndex: resolution.attempt.rollIndex,
     actorDisplayName: context.participantNames[actorId] ?? "プレイヤー",
     dice: resolution.dice,
     hand: resolution.hand,

@@ -11,6 +11,7 @@ export function subscribeOnlineRoom(
   handlers: {
     readonly onEvent: (event: RoomEvent) => void;
     readonly onDatabaseChange: () => void;
+    readonly onSubscribed?: () => void;
   },
 ): RoomChannel {
   const client = getSupabaseClient();
@@ -50,7 +51,11 @@ export function subscribeOnlineRoom(
       },
       () => handlers.onDatabaseChange(),
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        handlers.onSubscribed?.();
+      }
+    });
 
   return {
     async broadcast(event) {

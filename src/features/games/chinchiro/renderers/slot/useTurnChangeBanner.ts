@@ -4,6 +4,7 @@ import {
   createInitialTurnBannerState,
   isTurnBannerBlockingSlotInput,
   resolveTurnBannerNextWakeDelayMs,
+  resolveTurnBannerWakeAction,
   shouldResetMarqueeOnTurnBannerTransition,
   type TurnBannerDescriptor,
   type TurnBannerState,
@@ -158,21 +159,22 @@ export function useTurnChangeBanner({
 
   useEffect(() => {
     void guardReadyTick;
-    const rawDelayMs = resolveTurnBannerNextWakeDelayMs(state, Date.now());
+    const scheduledState = state;
+    const rawDelayMs = resolveTurnBannerNextWakeDelayMs(scheduledState, Date.now());
     const delayMs = rawDelayMs ?? (visibleDescriptor !== null && !isDismissable ? 0 : null);
     if (delayMs === null) return;
     const timer = setTimeout(() => {
-      const current = stateRef.current;
-      if (current.phase === "linger") {
-        if (isPresentationBusyRef.current) return;
-        const next = transitionTurnBanner(current, {
-          type: "LINGER_ELAPSED",
-          nowMs: Math.max(Date.now(), current.showAtMs),
-        });
-        applyState(next);
+      const wake = resolveTurnBannerWakeAction({
+        scheduled: scheduledState,
+        current: stateRef.current,
+        isPresentationBusy: isPresentationBusyRef.current,
+        nowMs: Date.now(),
+      });
+      if (wake.action === "transition") {
+        applyState(wake.nextState);
         return;
       }
-      if (current.phase === "visible") {
+      if (wake.action === "reschedule" || wake.action === "refresh_guard") {
         setGuardReadyTick((tick) => tick + 1);
       }
     }, delayMs);
