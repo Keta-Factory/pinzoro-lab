@@ -51,6 +51,7 @@ const PendingSettlementSchema = z.object({
   parentParticipantId: z.string().min(1),
   chipDeltas: z.record(z.string(), z.number().int()),
   appliedParticipantIds: z.array(z.string().min(1)),
+  targetBaseChips: z.record(z.string().min(1), z.number().int()).optional(),
 });
 
 export type PendingSettlement = z.infer<typeof PendingSettlementSchema>;

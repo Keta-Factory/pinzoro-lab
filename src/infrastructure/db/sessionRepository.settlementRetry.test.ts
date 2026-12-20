@@ -210,35 +210,36 @@ function createInMemoryOnlineDb(initialChipsA = 1000, initialChipsB = 1000) {
   };
 }
 
+function createFailAppliedSaveOnce(targetId: string) {
+  let shouldFail = true;
+  return (nextSettings: Record<string, unknown>): boolean => {
+    const pending = nextSettings.pendingSettlement as PendingSettlementPatch | null | undefined;
+    const applied = Array.isArray(pending?.appliedParticipantIds)
+      ? pending.appliedParticipantIds
+      : [];
+    if (shouldFail && applied.includes(targetId)) {
+      shouldFail = false;
+      return true;
+    }
+    return false;
+  };
+}
+
+const ROUND1_PAYLOAD = {
+  sessionId: SESSION_ID,
+  gameType: "chinchiro" as const,
+  cycleNo: 1,
+  roundNo: 1,
+  parentParticipantId: PLAYER_B,
+  chipDeltas: { [PLAYER_A]: -200, [PLAYER_B]: 200 },
+};
+
 describe("recordOnlineRound 残高更新直後の反映済みID保存失敗と再試行", () => {
   it("Aの残高更新成功直後にappliedParticipantIds保存だけ失敗しても再試行で二重反映せず次局へ進める", async () => {
     const db = createInMemoryOnlineDb(1000, 1000);
-    let failAppliedIdSaveOnce = true;
+    db.installMock({ failSessionPatch: createFailAppliedSaveOnce(PLAYER_A) });
 
-    db.installMock({
-      failSessionPatch: (nextSettings) => {
-        const pending = nextSettings.pendingSettlement as PendingSettlementPatch | null | undefined;
-        const applied = Array.isArray(pending?.appliedParticipantIds)
-          ? pending.appliedParticipantIds
-          : [];
-        if (failAppliedIdSaveOnce && applied.includes(PLAYER_A)) {
-          failAppliedIdSaveOnce = false;
-          return true;
-        }
-        return false;
-      },
-    });
-
-    const round1Payload = {
-      sessionId: SESSION_ID,
-      gameType: "chinchiro" as const,
-      cycleNo: 1,
-      roundNo: 1,
-      parentParticipantId: PLAYER_B,
-      chipDeltas: { [PLAYER_A]: -200, [PLAYER_B]: 200 },
-    };
-
-    await expect(supabaseSessionRepository.recordOnlineRound(round1Payload)).rejects.toThrow(
+    await expect(supabaseSessionRepository.recordOnlineRound(ROUND1_PAYLOAD)).rejects.toThrow(
       "failed to persist appliedParticipantIds",
     );
 
@@ -248,9 +249,10 @@ describe("recordOnlineRound 残高更新直後の反映済みID保存失敗と�
     expect(db.getSettings().pendingSettlement).toMatchObject({
       roundNo: 1,
       appliedParticipantIds: [],
+      targetBaseChips: { [PLAYER_A]: 800 },
     });
 
-    await supabaseSessionRepository.recordOnlineRound(round1Payload);
+    await supabaseSessionRepository.recordOnlineRound(ROUND1_PAYLOAD);
 
     expect(db.participants[PLAYER_A]?.current_chips).toBe(800);
     expect(db.participants[PLAYER_B]?.current_chips).toBe(1200);
@@ -275,5 +277,109 @@ describe("recordOnlineRound 残高更新直後の反映済みID保存失敗と�
     expect(db.participants[PLAYER_B]?.current_chips).toBe(1100);
     expect(db.rounds).toHaveLength(2);
     expect(db.getSettings().pendingSettlement).toBeNull();
+  });
+
+  it("Bの残高更新成功直後にappliedParticipantIds保存だけ失敗しても再試行で二重反映せず次局へ進める", async () => {
+    const db = createInMemoryOnlineDb(1000, 1000);
+    db.installMock({ failSessionPatch: createFailAppliedSaveOnce(PLAYER_B) });
+
+    await expect(supabaseSessionRepository.recordOnlineRound(ROUND1_PAYLOAD)).rejects.toThrow(
+      "failed to persist appliedParticipantIds",
+    );
+
+    expect(db.participants[PLAYER_A]?.current_chips).toBe(800);
+    expect(db.participants[PLAYER_B]?.current_chips).toBe(1200);
+    expect(db.rounds).toHaveLength(0);
+    expect(db.getSettings().pendingSettlement).toMatchObject({
+      roundNo: 1,
+      appliedParticipantIds: [PLAYER_A],
+      targetBaseChips: { [PLAYER_A]: 800, [PLAYER_B]: 1200 },
+    });
+
+    await supabaseSessionRepository.recordOnlineRound(ROUND1_PAYLOAD);
+
+    expect(db.participants[PLAYER_A]?.current_chips).toBe(800);
+    expect(db.participants[PLAYER_B]?.current_chips).toBe(1200);
+    expect(db.rounds).toHaveLength(1);
+    expect(db.getSettings().pendingSettlement).toBeNull();
+  });
+
+  it("残高更新PATCHがDB反映後に応答エラーとなっても再試行で二重反映しない", async () => {
+    const db = createInMemoryOnlineDb(1000, 1000);
+    let dropAResponseOnce = true;
+
+    db.installMock({
+      onAfterParticipantPatch: (targetId) => {
+        if (dropAResponseOnce && targetId === PLAYER_A) {
+          dropAResponseOnce = false;
+          return Response.json({ message: "connection reset after commit" }, { status: 500 });
+        }
+        return null;
+      },
+    });
+
+    await expect(supabaseSessionRepository.recordOnlineRound(ROUND1_PAYLOAD)).rejects.toThrow(
+      "connection reset after commit",
+    );
+    expect(db.participants[PLAYER_A]?.current_chips).toBe(800);
+    expect(db.participants[PLAYER_B]?.current_chips).toBe(1000);
+
+    await supabaseSessionRepository.recordOnlineRound(ROUND1_PAYLOAD);
+
+    expect(db.participants[PLAYER_A]?.current_chips).toBe(800);
+    expect(db.participants[PLAYER_B]?.current_chips).toBe(1200);
+    expect(db.rounds).toHaveLength(1);
+    expect(db.getSettings().pendingSettlement).toBeNull();
+  });
+
+  it("A残高更新直後の保存失敗後にAがリバイしても再試行でリバイと精算の両方を正確に保持する", async () => {
+    const db = createInMemoryOnlineDb(100, 1000);
+    db.installMock({ failSessionPatch: createFailAppliedSaveOnce(PLAYER_A) });
+
+    await expect(supabaseSessionRepository.recordOnlineRound(ROUND1_PAYLOAD)).rejects.toThrow(
+      "failed to persist appliedParticipantIds",
+    );
+    expect(db.participants[PLAYER_A]?.current_chips).toBe(-100);
+    expect(db.getSettings().pendingSettlement).toMatchObject({
+      targetBaseChips: { [PLAYER_A]: -100 },
+    });
+
+    await supabaseSessionRepository.addChipsToParticipant({
+      participantId: PLAYER_A,
+      amount: 500,
+    });
+    expect(db.participants[PLAYER_A]).toMatchObject({ added_chips: 500, current_chips: 400 });
+
+    await supabaseSessionRepository.recordOnlineRound(ROUND1_PAYLOAD);
+
+    expect(db.participants[PLAYER_A]).toMatchObject({ added_chips: 500, current_chips: 400 });
+    expect(db.participants[PLAYER_B]?.current_chips).toBe(1200);
+    expect(db.rounds).toHaveLength(1);
+    expect(db.getSettings().pendingSettlement).toBeNull();
+  });
+
+  it("記録済みtargetBaseChipsと現在残高が精算前後のどちらとも一致しない場合は上書きせずエラーにする", async () => {
+    const db = createInMemoryOnlineDb(1000, 1000);
+    db.setSettings({
+      gameType: "chinchiro",
+      initialChips: 1000,
+      baseBet: 100,
+      pendingSettlement: {
+        roundNo: 1,
+        cycleNo: 1,
+        gameType: "chinchiro",
+        parentParticipantId: PLAYER_B,
+        chipDeltas: { [PLAYER_A]: -200, [PLAYER_B]: 200 },
+        appliedParticipantIds: [],
+        targetBaseChips: { [PLAYER_A]: 500 },
+      },
+    });
+    db.installMock();
+
+    await expect(supabaseSessionRepository.recordOnlineRound(ROUND1_PAYLOAD)).rejects.toThrow(
+      "参加者のチップ残高に不整合が検出されました",
+    );
+    expect(db.participants[PLAYER_A]?.current_chips).toBe(1000);
+    expect(db.rounds).toHaveLength(0);
   });
 });
