@@ -1,5 +1,9 @@
 import { isActiveRoundSettled } from "@/domain/games/activeRound";
 import { createStandardDeck, type PlayingCard, shuffleDeck } from "@/domain/games/blackjack/cards";
+import {
+  type ChinchiroHandRateSetting,
+  isValidChinchiroHandRateSetting,
+} from "@/domain/games/chinchiro/gameSettings";
 import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
 import {
   prunePendingBlackjackActions,
@@ -42,7 +46,8 @@ export type OnlineHostRepository = Pick<
   | "updateSessionGameType"
   | "addChipsToParticipant"
   | "updateSessionStatus"
->;
+> &
+  Partial<Pick<typeof supabaseSessionRepository, "updateSessionChinchiroRates">>;
 
 export interface OnlineHostActionCoreDeps {
   readonly sessionId: string;
@@ -469,6 +474,29 @@ export function createOnlineHostActionCore(deps: OnlineHostActionCoreDeps) {
     }
   };
 
+  const updateChinchiroRates = (chinchiroRates: ChinchiroHandRateSetting) =>
+    deps.runHostMutation(async () => {
+      if (!deps.isHostRef.current || !isValidChinchiroHandRateSetting(chinchiroRates)) return;
+      if (!repository.updateSessionChinchiroRates) return;
+      const targetSnap = (await deps.refresh()) ?? deps.snapshotRef.current;
+      if (!targetSnap || targetSnap.session.status === "finished") return;
+      const updatedSession = await repository.updateSessionChinchiroRates(
+        deps.sessionId,
+        targetSnap.session.settings,
+        chinchiroRates,
+      );
+      deps.updateSnapshot({ ...targetSnap, session: updatedSession });
+      deps.setLastEventText(
+        targetSnap.session.status === "playing"
+          ? "チンチロ設定を更新しました（次の局から全員に適用）"
+          : "チンチロ設定を更新しました",
+      );
+      await deps.channelRef.current?.broadcast({
+        type: "CHINCHIRO_SETTINGS_UPDATED",
+        chinchiroRates,
+      });
+    }, "チンチロ設定の更新に失敗しました");
+
   return {
     settleIfHost,
     runSerializedSettlement,
@@ -477,6 +505,7 @@ export function createOnlineHostActionCore(deps: OnlineHostActionCoreDeps) {
     nextRound,
     continueWithShortageSpectators,
     switchGame,
+    updateChinchiroRates,
     addChips,
     finishGame,
   };

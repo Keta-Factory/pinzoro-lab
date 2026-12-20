@@ -1,8 +1,35 @@
 import { z } from "zod";
 import {
+  type ChinchiroHandRateSetting,
+  validateChinchiroCustomHandRates,
+} from "@/domain/games/chinchiro/gameSettings";
+import { VITA_FREQUENCY_PRESETS } from "@/domain/games/chinchiro/gameSettings.data";
+import {
   DEFAULT_PRESENTATION_FREQUENCY,
   PRESENTATION_FREQUENCY_VALUES,
 } from "@/domain/games/chinchiro/presentationFrequency.data";
+
+const ChinchiroCustomHandRatesSchema = z
+  .object({
+    arashi: z.number().finite().min(0).max(100),
+    pinzoro: z.number().finite().min(0).max(100),
+    hifumi: z.number().finite().min(0).max(100),
+    shigoro: z.number().finite().min(0).max(100),
+  })
+  .refine((rates) => validateChinchiroCustomHandRates(rates).valid, {
+    message: "役確率の合計は100%以下である必要があります",
+  });
+
+export const ChinchiroHandRateSettingSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("default") }),
+  z.object({ mode: z.literal("custom"), rates: ChinchiroCustomHandRatesSchema }),
+]);
+
+const VitaFrequencyPresetSchema = z.enum(VITA_FREQUENCY_PRESETS);
+
+export function parseChinchiroHandRateSetting(raw: unknown): ChinchiroHandRateSetting {
+  return ChinchiroHandRateSettingSchema.parse(raw);
+}
 
 const ActiveRoundLineupSchema = z.object({
   roundNo: z.number().int().min(1),
@@ -12,6 +39,7 @@ const ActiveRoundLineupSchema = z.object({
   childIds: z.array(z.string().min(1)).min(1),
   baseBet: z.number().int().positive(),
   dealVersion: z.number().int().min(1).optional(),
+  chinchiroRates: ChinchiroHandRateSettingSchema.optional().catch(undefined),
 });
 
 export type ActiveRoundLineup = z.infer<typeof ActiveRoundLineupSchema>;
@@ -34,6 +62,8 @@ const SessionSettingsSchema = z.object({
   maxRolls: z.number().int().min(1).max(5).default(3),
   allowVita: z.boolean().default(false),
   vitaTriggerRate: z.number().min(0).max(1).default(0.15),
+  vitaFrequency: VitaFrequencyPresetSchema.optional().catch(undefined),
+  chinchiroRates: ChinchiroHandRateSettingSchema.optional().catch(undefined),
   presentationFrequency: z
     .enum(PRESENTATION_FREQUENCY_VALUES)
     .catch(DEFAULT_PRESENTATION_FREQUENCY),

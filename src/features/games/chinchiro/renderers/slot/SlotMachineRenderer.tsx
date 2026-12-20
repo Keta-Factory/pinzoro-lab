@@ -22,7 +22,6 @@ import {
 } from "@/domain/games/chinchiro/slotMotion.data";
 import {
   createInitialSlotSpinState,
-  type SlotSpinConfig,
   type SlotSpinState,
   transitionSlotSpin,
 } from "@/domain/games/chinchiro/slotSession";
@@ -50,6 +49,7 @@ import { dismissCutinById } from "@/features/games/chinchiro/renderers/slot/slot
 import {
   announceFinalHandForIos,
   toScaledRectStyle,
+  useSlotSpinConfig,
 } from "@/features/games/chinchiro/renderers/slot/slotRendererHelpers";
 import { TurnChangeBannerOverlay } from "@/features/games/chinchiro/renderers/slot/TurnChangeBannerOverlay";
 import { useFreezeOrchestrator } from "@/features/games/chinchiro/renderers/slot/useFreezeOrchestrator";
@@ -76,8 +76,6 @@ const SLOT_ASPECT_RATIO = SLOT_CANVAS_WIDTH / SLOT_CANVAS_HEIGHT;
 export function SlotMachineRenderer(props: ChinchiroRendererProps) {
   const {
     disabled,
-    allowVita,
-    vitaTriggerRate,
     presentationFrequency = DEFAULT_PRESENTATION_FREQUENCY,
     rollAttemptKey,
     playerName,
@@ -188,10 +186,7 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
     isTurnBannerLockedRef.current = turnBannerOverlay.isInputLocked;
   }, [isFreezeLocked, turnBannerOverlay.isInputLocked]);
 
-  const spinConfig = useMemo<SlotSpinConfig>(
-    () => ({ allowVita, vitaTriggerRate, presentationFrequency }),
-    [allowVita, presentationFrequency, vitaTriggerRate],
-  );
+  const spinConfig = useSlotSpinConfig(props, presentationFrequency);
   const suppressDecorative = shouldSuppressSlotDecorative(spinState, presentationFrequency);
   const canStopReels =
     isSpinning && !disabled && !isPresentationBusy && !turnBannerOverlay.isInputLocked;

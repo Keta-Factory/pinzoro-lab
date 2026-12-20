@@ -1,9 +1,12 @@
 import { DEFAULT_VITA_MS_PER_FACE } from "@/domain/games/chinchiro/cutin.data";
+import {
+  VITA_FREQUENCY_META,
+  type VitaFrequencyPreset,
+} from "@/domain/games/chinchiro/gameSettings.data";
 import type { ReachType, Rng } from "@/domain/games/chinchiro/probability";
 import type { ChinchiroHand, DieValue } from "@/domain/games/chinchiro/rules";
 import {
   VITA_MS_PER_FACE_BY_HAND,
-  VITA_TRIGGER_RATE_BY_HAND,
   type VitaEligibleHandKind,
   type VitaRuleMode,
 } from "@/domain/games/chinchiro/vita.data";
@@ -35,8 +38,11 @@ export function oppositeDieFace(face: DieValue): DieValue {
   return (((face - 1 + 3) % 6) + 1) as DieValue;
 }
 
-export function getVitaTriggerRate(hand: ChinchiroHand): number {
-  return isVitaEligibleKind(hand.kind) ? VITA_TRIGGER_RATE_BY_HAND[hand.kind] : 0;
+export function getVitaTriggerRate(
+  hand: ChinchiroHand,
+  vitaFrequency: VitaFrequencyPreset = "normal",
+): number {
+  return isVitaEligibleKind(hand.kind) ? VITA_FREQUENCY_META[vitaFrequency].rates[hand.kind] : 0;
 }
 
 export function resolveVitaMsPerFace(hand: ChinchiroHand): number {
@@ -50,10 +56,12 @@ export function rollPlannedVita(
   allowVita: boolean,
   freezePlanned: boolean,
   rng: Rng = Math.random,
+  vitaFrequency: VitaFrequencyPreset = "normal",
 ): boolean {
   if (!allowVita || freezePlanned) return false;
-  const rate = getVitaTriggerRate(internalHand);
+  const rate = getVitaTriggerRate(internalHand, vitaFrequency);
   if (rate <= 0) return false;
+  if (rate >= 1) return true;
   return rng() < rate;
 }
 

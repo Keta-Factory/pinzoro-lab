@@ -183,6 +183,9 @@ export function applyOnlineChinchiroStateSync(
   return {
     roundNo: trackedRound.roundNo,
     ...(trackedRound.cycleNo !== undefined ? { cycleNo: trackedRound.cycleNo } : {}),
+    ...(trackedRound.chinchiroRates !== undefined
+      ? { chinchiroRates: trackedRound.chinchiroRates }
+      : {}),
     round: { gameType: "chinchiro", state: replayed },
     chinchiroRolls: payload.rolls.map((roll) => ({
       actorParticipantId: roll.actorParticipantId,

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ReplayRound } from "@/domain/session/replay";
 import type { GameType } from "@/domain/session/session";
 import {
+  ChinchiroHandRateSettingSchema,
   parseSessionSettings,
   type SessionSettings,
   safeParseSessionSettings,
@@ -150,6 +151,11 @@ const RoomEventSchema = z.discriminatedUnion("type", [
     parentId: z.string().uuid().optional(),
     childIds: z.array(z.string().uuid()).min(1).optional(),
     baseBet: z.number().int().positive().optional(),
+    chinchiroRates: ChinchiroHandRateSettingSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("CHINCHIRO_SETTINGS_UPDATED"),
+    chinchiroRates: ChinchiroHandRateSettingSchema,
   }),
   z.object({
     type: z.literal("CHIPS_ADDED"),

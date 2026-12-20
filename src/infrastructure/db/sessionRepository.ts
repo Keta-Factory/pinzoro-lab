@@ -1,4 +1,5 @@
 import * as Crypto from "expo-crypto";
+import type { ChinchiroHandRateSetting } from "@/domain/games/chinchiro/gameSettings";
 import {
   DEFAULT_PRESENTATION_FREQUENCY,
   type PresentationFrequency,
@@ -24,6 +25,7 @@ import {
 import {
   type ActiveRoundLineup,
   type PendingSettlement,
+  parseChinchiroHandRateSetting,
   parseSessionSettings,
   type SessionSettings,
 } from "@/infrastructure/db/sessionSettings.schema";
@@ -58,6 +60,7 @@ export interface CreateOnlineRoomInput {
   readonly initialChips: number;
   readonly baseBet: number;
   readonly presentationFrequency?: PresentationFrequency;
+  readonly chinchiroRates?: ChinchiroHandRateSetting;
 }
 
 function requireClient() {
@@ -230,6 +233,10 @@ export const supabaseSessionRepository = {
   async createOnlineRoom(input: CreateOnlineRoomInput): Promise<SessionRecord> {
     const client = requireClient();
     const inviteCode = generateInviteCode();
+    const validatedChinchiroRates =
+      input.chinchiroRates !== undefined
+        ? parseChinchiroHandRateSetting(input.chinchiroRates)
+        : undefined;
 
     const created = await client
       .from("sessions")
@@ -246,6 +253,9 @@ export const supabaseSessionRepository = {
           allowVita: false,
           vitaTriggerRate: 0,
           presentationFrequency: input.presentationFrequency ?? DEFAULT_PRESENTATION_FREQUENCY,
+          ...(validatedChinchiroRates !== undefined
+            ? { chinchiroRates: validatedChinchiroRates }
+            : {}),
           chipTheme: "classic",
           activeRoundLineup: null,
         },
@@ -420,6 +430,29 @@ export const supabaseSessionRepository = {
           ...currentSettings,
           gameType,
           activeRoundLineup: null,
+        },
+      })
+      .eq("id", sessionId)
+      .select("*")
+      .single();
+
+    if (updated.error) throw new Error(updated.error.message);
+    return parseSessionRow(updated.data);
+  },
+
+  async updateSessionChinchiroRates(
+    sessionId: string,
+    currentSettings: SessionSettings,
+    chinchiroRates: ChinchiroHandRateSetting,
+  ): Promise<SessionRecord> {
+    const validated = parseChinchiroHandRateSetting(chinchiroRates);
+    const client = requireClient();
+    const updated = await client
+      .from("sessions")
+      .update({
+        settings_json: {
+          ...currentSettings,
+          chinchiroRates: validated,
         },
       })
       .eq("id", sessionId)

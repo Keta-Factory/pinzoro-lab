@@ -8,6 +8,10 @@ import {
   getBlackjackTurnPlayerId,
 } from "@/domain/games/blackjack/roundState";
 import {
+  type ChinchiroHandRateSetting,
+  DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+} from "@/domain/games/chinchiro/gameSettings";
+import {
   resolveTrackedRoundForSnapshot,
   type TrackedActiveRound,
 } from "@/domain/games/chinchiro/onlineRollSync";
@@ -28,6 +32,7 @@ export interface OnlineActiveRoundLineup {
   readonly childIds: readonly string[];
   readonly baseBet: number;
   readonly dealVersion?: number;
+  readonly chinchiroRates?: ChinchiroHandRateSetting;
 }
 
 export interface OnlineChinchiroStartEvent {
@@ -36,6 +41,7 @@ export interface OnlineChinchiroStartEvent {
   readonly parentId?: string;
   readonly childIds?: readonly string[];
   readonly baseBet?: number;
+  readonly chinchiroRates?: ChinchiroHandRateSetting;
 }
 
 export interface OnlineBlackjackStartEvent {
@@ -121,6 +127,7 @@ export function resolveOnlineChinchiroRoundFromSnapshot(input: {
     return {
       roundNo: input.persistedLineup.roundNo,
       cycleNo: input.persistedLineup.cycleNo,
+      chinchiroRates: input.persistedLineup.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
       round: {
         gameType: "chinchiro",
         state: createChinchiroRound({
@@ -151,6 +158,7 @@ export function resolveOnlineChinchiroRoundFromSnapshot(input: {
   return {
     roundNo: nextRoundNo,
     cycleNo: plan.lineup.cycleNo,
+    chinchiroRates: DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
     round: {
       gameType: "chinchiro",
       state: createChinchiroRound({
@@ -278,9 +286,18 @@ export function resolveOnlineChinchiroRoundFromEvent(input: {
   });
   if (!lineup) return null;
 
+  const hasMatchingPersistedLineup =
+    Boolean(input.persistedLineup) &&
+    input.persistedLineup?.roundNo === input.event.roundNo &&
+    input.persistedLineup?.gameType === "chinchiro";
+  const resolvedRates = hasMatchingPersistedLineup
+    ? (input.persistedLineup?.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING)
+    : (input.event.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING);
+
   return {
     roundNo: input.event.roundNo,
     cycleNo: lineup.cycleNo,
+    chinchiroRates: resolvedRates,
     round: {
       gameType: "chinchiro",
       state: createChinchiroRound({
@@ -481,6 +498,7 @@ export function reconcileTrackedRoundWithSnapshot(
         : null,
       isExplicitlyPaused: input.persistedLineup === null,
       nextCycleNo: builtChinchiro?.cycleNo,
+      nextChinchiroRates: builtChinchiro?.chinchiroRates,
     },
     () => builtChinchiro?.round ?? null,
   );
@@ -511,6 +529,7 @@ export function createTrackedRoundFromOnlineLineup(input: {
   return {
     roundNo: lineup.roundNo,
     cycleNo: lineup.cycleNo,
+    chinchiroRates: lineup.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
     round: {
       gameType: "chinchiro",
       state: createChinchiroRound({

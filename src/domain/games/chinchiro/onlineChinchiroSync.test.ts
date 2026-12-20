@@ -226,6 +226,26 @@ describe("onlineChinchiroSync", () => {
     }
   });
 
+  it("再接続時のロール履歴同期でも現在局のchinchiroRatesが欠落・変更されず維持される", () => {
+    const customRates = {
+      mode: "custom" as const,
+      rates: { arashi: 0, pinzoro: 100, hifumi: 0, shigoro: 0 },
+    };
+    const peerRound = advanceRound({ ...makeFreshRound(1), chinchiroRates: customRates }, [
+      { actorParticipantId: P1, rollIndex: 0, dice: [1, 2, 4] as DiceRoll },
+    ]);
+    const payload = requireDefined(buildOnlineChinchiroStateSyncPayload(peerRound));
+    const rejoined: TrackedActiveRound = {
+      ...makeFreshRound(1),
+      chinchiroRates: customRates,
+    };
+
+    const synced = applyOnlineChinchiroStateSync(rejoined, payload);
+    expect(synced).not.toBeNull();
+    expect(synced?.chinchiroRates).toEqual(customRates);
+    expect(synced?.chinchiroRolls).toEqual(payload.rolls);
+  });
+
   it("ACKイベントの前後関係に応じて send_state / request_state / none をループなく判定する", () => {
     const fresh = makeFreshRound(1);
     const parentAfterRoll1 = advanceRound(fresh, [

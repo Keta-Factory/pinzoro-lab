@@ -5,6 +5,8 @@ import { CASINO_THEME } from "@/components/casino/theme.data";
 import { PlayerRoleBadge } from "@/components/PlayerColorBadge";
 import type { ActiveRound } from "@/domain/games/activeRound";
 import type { BlackjackAction } from "@/domain/games/blackjack/roundState";
+import type { ChinchiroHandRateSetting } from "@/domain/games/chinchiro/gameSettings";
+import type { VitaFrequencyPreset } from "@/domain/games/chinchiro/gameSettings.data";
 import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { Rng } from "@/domain/games/chinchiro/probability";
 import { formatChinchiroRollAttemptKey } from "@/domain/games/chinchiro/roundState";
@@ -283,6 +285,8 @@ export function ActiveGameStageSection({
   baseBet,
   allowVita,
   vitaTriggerRate,
+  chinchiroRates,
+  vitaFrequency,
   presentationFrequency,
   rejoinChoice,
   pendingRejoinChoiceCount,
@@ -311,6 +315,8 @@ export function ActiveGameStageSection({
   readonly baseBet: number;
   readonly allowVita: boolean;
   readonly vitaTriggerRate: number;
+  readonly chinchiroRates?: ChinchiroHandRateSetting;
+  readonly vitaFrequency?: VitaFrequencyPreset;
   readonly presentationFrequency: PresentationFrequency;
   readonly rejoinChoice: ReactNode;
   readonly pendingRejoinChoiceCount: number;
@@ -395,6 +401,8 @@ export function ActiveGameStageSection({
               disabled={isSettled}
               allowVita={allowVita}
               vitaTriggerRate={vitaTriggerRate}
+              chinchiroRates={chinchiroRates}
+              vitaFrequency={vitaFrequency}
               presentationFrequency={presentationFrequency}
               e2eSpinRng={e2eSpinRng}
               rollAttemptKey={rollAttemptKey}

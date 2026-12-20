@@ -29,7 +29,11 @@ import {
   validateRollRequest,
   validateTurnAttempt,
 } from "@/application/onlineChinchiro/onlineChinchiroValidation";
-import { rollThreeDice } from "@/domain/games/chinchiro/probability";
+import {
+  areChinchiroHandRateSettingsEqual,
+  type ChinchiroHandRateSetting,
+  rollThreeDiceWithSettings,
+} from "@/domain/games/chinchiro/gameSettings";
 import {
   applyVerifiedRollToRound,
   type ChinchiroRollAttemptIdentity,
@@ -52,14 +56,17 @@ export function createOnlineChinchiroService(
   deps: OnlineChinchiroServiceDeps,
 ): OnlineChinchiroService {
   const { statePort, broadcastPort, settlementPort, errorPort } = deps;
-  const rollDice = deps.rollDice ?? (() => rollThreeDice());
+  const rollDice: OnlineChinchiroDiceRoller =
+    deps.rollDice ?? ((handRates) => rollThreeDiceWithSettings(handRates));
 
   let pendingEpoch = 0;
   let rollSeq = 0;
   let pendingRoll: OnlineChinchiroRollResolution | null = null;
+  let pendingRollRates: ChinchiroHandRateSetting | undefined;
   let inFlightRequest: {
     readonly scopedKey: string;
     readonly epoch: number;
+    readonly handRates: ChinchiroHandRateSetting | undefined;
     readonly promise: Promise<ExecuteOnlineChinchiroRollResult>;
   } | null = null;
   const committedAttemptKeys: string[] = [];
@@ -79,6 +86,7 @@ export function createOnlineChinchiroService(
   const resetPending = () => {
     pendingEpoch += 1;
     pendingRoll = null;
+    pendingRollRates = undefined;
     inFlightRequest = null;
     committedAttemptKeys.length = 0;
     committedAttemptSet.clear();
@@ -153,8 +161,9 @@ export function createOnlineChinchiroService(
     input: OnlineChinchiroRollRequest,
     scopedKey: string,
     capturedEpoch: number,
+    requestedRates: ChinchiroHandRateSetting | undefined,
   ): Promise<ExecuteOnlineChinchiroRollResult> => {
-    const dice = await rollDice();
+    const dice = await rollDice(requestedRates);
     if (capturedEpoch !== pendingEpoch) {
       return { accepted: false, reason: "ROUND_MISMATCH" };
     }
@@ -162,6 +171,9 @@ export function createOnlineChinchiroService(
       return { accepted: false, reason: "ATTEMPT_MISMATCH" };
     }
     const liveContext = statePort.readState();
+    if (!areChinchiroHandRateSettingsEqual(requestedRates, liveContext.activeChinchiroRates)) {
+      return { accepted: false, reason: "ROUND_MISMATCH" };
+    }
     const rechecked = validateRollRequest(liveContext, input);
     if (!rechecked.ok) {
       return { accepted: false, reason: rechecked.reason };
@@ -187,7 +199,46 @@ export function createOnlineChinchiroService(
       verified.state,
     );
     pendingRoll = resolution;
+    pendingRollRates = liveContext.activeChinchiroRates;
     return { accepted: true, idempotentReplay: false, resolution };
+  };
+
+  const resolveReusablePendingRoll = (
+    input: OnlineChinchiroRollRequest,
+    activeRates: ChinchiroHandRateSetting | undefined,
+  ): OnlineChinchiroRollResolution | null => {
+    if (
+      pendingRoll === null ||
+      pendingRoll.sessionId !== input.sessionId ||
+      pendingRoll.attemptKey !== input.attemptKey
+    ) {
+      return null;
+    }
+    if (areChinchiroHandRateSettingsEqual(pendingRollRates, activeRates)) {
+      return pendingRoll;
+    }
+    pendingRoll = null;
+    pendingRollRates = undefined;
+    return null;
+  };
+
+  const resolveReusableInFlightPromise = (
+    scopedKey: string,
+    activeRates: ChinchiroHandRateSetting | undefined,
+  ): Promise<ExecuteOnlineChinchiroRollResult> | null => {
+    if (
+      inFlightRequest === null ||
+      inFlightRequest.scopedKey !== scopedKey ||
+      inFlightRequest.epoch !== pendingEpoch
+    ) {
+      return null;
+    }
+    if (areChinchiroHandRateSettingsEqual(inFlightRequest.handRates, activeRates)) {
+      return inFlightRequest.promise;
+    }
+    pendingEpoch += 1;
+    inFlightRequest = null;
+    return null;
   };
 
   const requestRoll = async (
@@ -204,30 +255,30 @@ export function createOnlineChinchiroService(
       return { accepted: false, reason: "ATTEMPT_MISMATCH" };
     }
 
-    if (
-      pendingRoll !== null &&
-      pendingRoll.sessionId === input.sessionId &&
-      pendingRoll.attemptKey === input.attemptKey
-    ) {
-      return { accepted: true, idempotentReplay: true, resolution: pendingRoll };
+    const reusablePending = resolveReusablePendingRoll(input, context.activeChinchiroRates);
+    if (reusablePending !== null) {
+      return { accepted: true, idempotentReplay: true, resolution: reusablePending };
     }
 
-    if (
-      inFlightRequest !== null &&
-      inFlightRequest.scopedKey === scopedKey &&
-      inFlightRequest.epoch === pendingEpoch
-    ) {
-      const existing = await inFlightRequest.promise;
+    const reusableInFlight = resolveReusableInFlightPromise(
+      scopedKey,
+      context.activeChinchiroRates,
+    );
+    if (reusableInFlight !== null) {
+      const existing = await reusableInFlight;
       return existing.accepted ? { ...existing, idempotentReplay: true } : existing;
     }
 
     const capturedEpoch = pendingEpoch;
-    const promise = executeFreshRoll(input, scopedKey, capturedEpoch).finally(() => {
-      if (inFlightRequest?.promise === promise) {
-        inFlightRequest = null;
-      }
-    });
-    inFlightRequest = { scopedKey, epoch: capturedEpoch, promise };
+    const requestedRates = context.activeChinchiroRates;
+    const promise = executeFreshRoll(input, scopedKey, capturedEpoch, requestedRates).finally(
+      () => {
+        if (inFlightRequest?.promise === promise) {
+          inFlightRequest = null;
+        }
+      },
+    );
+    inFlightRequest = { scopedKey, epoch: capturedEpoch, handRates: requestedRates, promise };
     return promise;
   };
 
@@ -256,9 +307,13 @@ export function createOnlineChinchiroService(
 
   const matchPendingRoll = (
     input: CommitOnlineChinchiroRollRequest,
+    activeRates: ChinchiroHandRateSetting | undefined,
   ):
     | { readonly ok: true; readonly pending: OnlineChinchiroRollResolution }
-    | { readonly ok: false; readonly reason: "NO_PENDING_ROLL" | "ROLL_ID_MISMATCH" } => {
+    | {
+        readonly ok: false;
+        readonly reason: "NO_PENDING_ROLL" | "ROLL_ID_MISMATCH" | "ROUND_MISMATCH";
+      } => {
     const currentPending = pendingRoll;
     if (
       currentPending === null ||
@@ -269,6 +324,11 @@ export function createOnlineChinchiroService(
     }
     if (currentPending.rollId !== input.rollId) {
       return { ok: false, reason: "ROLL_ID_MISMATCH" };
+    }
+    if (!areChinchiroHandRateSettingsEqual(pendingRollRates, activeRates)) {
+      pendingRoll = null;
+      pendingRollRates = undefined;
+      return { ok: false, reason: "ROUND_MISMATCH" };
     }
     return { ok: true, pending: currentPending };
   };
@@ -304,12 +364,13 @@ export function createOnlineChinchiroService(
     if (committedAttemptSet.has(scopedKey)) {
       return { ok: false, reason: "ATTEMPT_MISMATCH" };
     }
-    const matched = matchPendingRoll(input);
+    const matched = matchPendingRoll(input, context.activeChinchiroRates);
     if (!matched.ok) return matched;
 
     const turnError = validateTurnAttempt(context.activeRound, parsed);
     if (turnError !== null) {
       pendingRoll = null;
+      pendingRollRates = undefined;
       return { ok: false, reason: turnError };
     }
     return {
@@ -339,10 +400,12 @@ export function createOnlineChinchiroService(
     );
     if (!verified.accepted) {
       pendingRoll = null;
+      pendingRollRates = undefined;
       return { accepted: false, reason: verified.reason };
     }
 
     pendingRoll = null;
+    pendingRollRates = undefined;
     recordCommittedAttempt(candidate.scopedKey);
 
     const resolution = buildResolution(
@@ -412,6 +475,7 @@ export function createOnlineChinchiroService(
       pendingRoll.attempt.roundNo === attempt.roundNo
     ) {
       pendingRoll = null;
+      pendingRollRates = undefined;
     }
     if (inFlightRequest !== null) {
       pendingEpoch += 1;

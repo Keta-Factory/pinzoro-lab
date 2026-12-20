@@ -6,6 +6,12 @@ import {
   createBlackjackRound,
 } from "@/domain/games/blackjack/roundState";
 import {
+  type ChinchiroHandRateSetting,
+  type ChinchiroMatchSettings,
+  DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+} from "@/domain/games/chinchiro/gameSettings";
+import type { VitaFrequencyPreset } from "@/domain/games/chinchiro/gameSettings.data";
+import {
   DEFAULT_PRESENTATION_FREQUENCY,
   type PresentationFrequency,
 } from "@/domain/games/chinchiro/presentationFrequency.data";
@@ -30,6 +36,10 @@ import {
   type SessionState,
   type SessionSummaryEntry,
 } from "@/domain/session/session";
+import {
+  applyLocalChinchiroSettingsUpdate,
+  extractLocalChinchiroSettings,
+} from "@/features/session/localChinchiroSettings";
 
 export interface LocalSessionConfig {
   readonly gameType: GameType;
@@ -39,6 +49,8 @@ export interface LocalSessionConfig {
   readonly allowVita: boolean;
   readonly vitaTriggerRate: number;
   readonly presentationFrequency: PresentationFrequency;
+  readonly chinchiroRates?: ChinchiroHandRateSetting;
+  readonly vitaFrequency?: VitaFrequencyPreset;
 }
 
 export interface LocalBetPhase {
@@ -68,6 +80,7 @@ interface LocalResumeSnapshot {
   readonly betPhase: LocalBetPhase | null;
   readonly activeRound: ActiveRound | null;
   readonly activeCycleNo: number | null;
+  readonly activeRoundChinchiroSettings: ChinchiroMatchSettings | null;
   readonly roundBlock: LocalRoundBlock | null;
   readonly shortageSpectatorIds: readonly string[];
 }
@@ -78,6 +91,7 @@ export interface LocalSessionStoreState {
   readonly betPhase: LocalBetPhase | null;
   readonly activeRound: ActiveRound | null;
   readonly activeCycleNo: number | null;
+  readonly activeRoundChinchiroSettings: ChinchiroMatchSettings | null;
   readonly roundBlock: LocalRoundBlock | null;
   readonly shortageSpectatorIds: readonly string[];
   readonly resumeSnapshot: LocalResumeSnapshot | null;
@@ -104,6 +118,7 @@ export type LocalSessionAction =
       readonly type: "SET_PRESENTATION_FREQUENCY";
       readonly presentationFrequency: PresentationFrequency;
     }
+  | { readonly type: "UPDATE_CHINCHIRO_SETTINGS"; readonly settings: ChinchiroMatchSettings }
   | { readonly type: "NEXT_ROUND" }
   | { readonly type: "CONTINUE_WITH_SHORTAGE_SPECTATORS" }
   | { readonly type: "ADD_CHIPS"; readonly participantId: string; readonly amount: number }
@@ -120,11 +135,14 @@ export const INITIAL_LOCAL_SESSION_STATE: LocalSessionStoreState = {
     allowVita: true,
     vitaTriggerRate: 0.2,
     presentationFrequency: DEFAULT_PRESENTATION_FREQUENCY,
+    chinchiroRates: DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+    vitaFrequency: "normal",
   },
   session: null,
   betPhase: null,
   activeRound: null,
   activeCycleNo: null,
+  activeRoundChinchiroSettings: null,
   roundBlock: null,
   shortageSpectatorIds: [],
   resumeSnapshot: null,
@@ -194,6 +212,7 @@ function startRoundForSession(
   readonly betPhase: LocalBetPhase | null;
   readonly activeRound: ActiveRound | null;
   readonly activeCycleNo: number | null;
+  readonly activeRoundChinchiroSettings: ChinchiroMatchSettings | null;
   readonly roundBlock: LocalRoundBlock | null;
   readonly shortageSpectatorIds: readonly string[];
 } {
@@ -205,6 +224,7 @@ function startRoundForSession(
       betPhase: null,
       activeRound: null,
       activeCycleNo: null,
+      activeRoundChinchiroSettings: null,
       roundBlock: toRoundBlock(plan),
       shortageSpectatorIds: nextShortageSpectatorIds,
     };
@@ -231,6 +251,7 @@ function startRoundForSession(
         betPhase: null,
         activeRound,
         activeCycleNo: cycleNo,
+        activeRoundChinchiroSettings: null,
         roundBlock: null,
         shortageSpectatorIds: syncShortageSpectatorIds(
           updatedSession,
@@ -244,6 +265,7 @@ function startRoundForSession(
       betPhase: null,
       activeRound,
       activeCycleNo: cycleNo,
+      activeRoundChinchiroSettings: null,
       roundBlock: null,
       shortageSpectatorIds: nextShortageSpectatorIds,
     };
@@ -260,8 +282,30 @@ function startRoundForSession(
     },
     activeRound: null,
     activeCycleNo: cycleNo,
+    activeRoundChinchiroSettings: extractLocalChinchiroSettings(config),
     roundBlock: null,
     shortageSpectatorIds: nextShortageSpectatorIds,
+  };
+}
+
+function openChinchiroRoundFromBetPhase(
+  state: LocalSessionStoreState,
+  betPhase: LocalBetPhase,
+  childBets: Record<string, number>,
+): LocalSessionStoreState {
+  const chinchiroState = createChinchiroRound({
+    parentId: betPhase.parentId,
+    childIds: betPhase.childIds,
+    baseBet: state.config.baseBet,
+    childBets,
+    maxRolls: state.config.maxRolls,
+  });
+  return {
+    ...state,
+    betPhase: null,
+    activeRound: { gameType: "chinchiro", state: chinchiroState },
+    activeCycleNo: betPhase.cycleNo,
+    roundBlock: null,
   };
 }
 
@@ -271,61 +315,30 @@ function reduceConfirmChildBet(
   roundIndex: number,
   amount: number,
 ): LocalSessionStoreState {
-  if (state.session?.status !== "playing" || !state.betPhase) {
-    return state;
-  }
-  if (state.session.rounds.length !== roundIndex) {
-    return state;
-  }
+  if (state.session?.status !== "playing" || !state.betPhase) return state;
+  if (state.session.rounds.length !== roundIndex) return state;
 
   const activeChildId = state.betPhase.childIds[state.betPhase.activeChildIndex];
-  if (!activeChildId || activeChildId !== childId) {
-    return state;
-  }
+  if (!activeChildId || activeChildId !== childId) return state;
 
   const child = state.session.participants.find((participant) => participant.id === activeChildId);
   if (!child || amount > MAX_CUSTOM_BET_AMOUNT || !canPlaceBetAmount(child.currentChips, amount)) {
     return state;
   }
 
-  const nextBets: Record<string, number> = {
-    ...state.betPhase.bets,
-    [activeChildId]: amount,
-  };
+  const nextBets: Record<string, number> = { ...state.betPhase.bets, [activeChildId]: amount };
   const nextIndex = state.betPhase.activeChildIndex + 1;
-
   if (nextIndex < state.betPhase.childIds.length) {
     return {
       ...state,
-      betPhase: {
-        ...state.betPhase,
-        activeChildIndex: nextIndex,
-        bets: nextBets,
-      },
+      betPhase: { ...state.betPhase, activeChildIndex: nextIndex, bets: nextBets },
     };
   }
-
-  const chinchiroState = createChinchiroRound({
-    parentId: state.betPhase.parentId,
-    childIds: state.betPhase.childIds,
-    baseBet: state.config.baseBet,
-    childBets: nextBets,
-    maxRolls: state.config.maxRolls,
-  });
-
-  return {
-    ...state,
-    betPhase: null,
-    activeRound: { gameType: "chinchiro", state: chinchiroState },
-    activeCycleNo: state.betPhase.cycleNo,
-    roundBlock: null,
-  };
+  return openChinchiroRoundFromBetPhase(state, state.betPhase, nextBets);
 }
 
 function reduceSkipBetPhaseWithDefault(state: LocalSessionStoreState): LocalSessionStoreState {
-  if (state.session?.status !== "playing" || !state.betPhase) {
-    return state;
-  }
+  if (state.session?.status !== "playing" || !state.betPhase) return state;
 
   const shortageChildIds = findDefaultBetShortageChildIds({
     participants: state.session.participants,
@@ -333,9 +346,7 @@ function reduceSkipBetPhaseWithDefault(state: LocalSessionStoreState): LocalSess
     confirmedBets: state.betPhase.bets,
     baseBet: state.config.baseBet,
   });
-  if (shortageChildIds.length > 0) {
-    return state;
-  }
+  if (shortageChildIds.length > 0) return state;
 
   const participantById = new Map(
     state.session.participants.map((participant) => [participant.id, participant]),
@@ -357,22 +368,7 @@ function reduceSkipBetPhaseWithDefault(state: LocalSessionStoreState): LocalSess
     }
     resolvedBets[childId] = state.config.baseBet;
   }
-
-  const chinchiroState = createChinchiroRound({
-    parentId: state.betPhase.parentId,
-    childIds: state.betPhase.childIds,
-    baseBet: state.config.baseBet,
-    childBets: resolvedBets,
-    maxRolls: state.config.maxRolls,
-  });
-
-  return {
-    ...state,
-    betPhase: null,
-    activeRound: { gameType: "chinchiro", state: chinchiroState },
-    activeCycleNo: state.betPhase.cycleNo,
-    roundBlock: null,
-  };
+  return openChinchiroRoundFromBetPhase(state, state.betPhase, resolvedBets);
 }
 
 function reduceApplyRoll(
@@ -557,6 +553,7 @@ function reduceFinishSession(state: LocalSessionStoreState): LocalSessionStoreSt
     betPhase: state.betPhase,
     activeRound: state.activeRound,
     activeCycleNo: state.activeCycleNo,
+    activeRoundChinchiroSettings: state.activeRoundChinchiroSettings,
     roundBlock: state.roundBlock,
     shortageSpectatorIds: state.shortageSpectatorIds,
   };
@@ -567,6 +564,7 @@ function reduceFinishSession(state: LocalSessionStoreState): LocalSessionStoreSt
     betPhase: null,
     activeRound: null,
     activeCycleNo: null,
+    activeRoundChinchiroSettings: null,
     roundBlock: null,
     shortageSpectatorIds: [],
     resumeSnapshot,
@@ -586,6 +584,7 @@ function reduceResumeSession(state: LocalSessionStoreState): LocalSessionStoreSt
       betPhase: state.resumeSnapshot.betPhase,
       activeRound: state.resumeSnapshot.activeRound,
       activeCycleNo: state.resumeSnapshot.activeCycleNo,
+      activeRoundChinchiroSettings: state.resumeSnapshot.activeRoundChinchiroSettings,
       roundBlock: state.resumeSnapshot.roundBlock,
       shortageSpectatorIds: syncShortageSpectatorIds(
         resumedSession,
@@ -652,6 +651,11 @@ export function localSessionReducer(
           presentationFrequency: action.presentationFrequency,
         },
       };
+
+    case "UPDATE_CHINCHIRO_SETTINGS": {
+      const nextConfig = applyLocalChinchiroSettingsUpdate(state.config, action.settings);
+      return nextConfig ? { ...state, config: nextConfig } : state;
+    }
 
     case "NEXT_ROUND":
       return reduceNextRound(state);

@@ -1,4 +1,8 @@
 import { getActiveRoundTurnPlayerId, isActiveRoundSettled } from "@/domain/games/activeRound";
+import {
+  type ChinchiroHandRateSetting,
+  DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+} from "@/domain/games/chinchiro/gameSettings";
 import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
 import { formatChinchiroRollAttemptKey } from "@/domain/games/chinchiro/roundState";
 import {
@@ -134,6 +138,24 @@ function resolveShortageSpectatorIds(snapshot: RoomSnapshot | null): readonly st
   });
 }
 
+function resolveActiveChinchiroRates(
+  snapshot: RoomSnapshot | null,
+  trackedRound: TrackedActiveRound | null,
+): ChinchiroHandRateSetting | null {
+  if (trackedRound?.round.gameType !== "chinchiro") {
+    return null;
+  }
+  const persistedLineup = snapshot?.session.settings.activeRoundLineup;
+  if (
+    persistedLineup &&
+    persistedLineup.roundNo === trackedRound.roundNo &&
+    persistedLineup.gameType === "chinchiro"
+  ) {
+    return persistedLineup.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
+  }
+  return trackedRound.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
+}
+
 export function deriveRoomViewState(
   snapshot: RoomSnapshot | null,
   trackedRound: TrackedActiveRound | null,
@@ -159,10 +181,12 @@ export function deriveRoomViewState(
     activeLineupWithCycle,
     nextRoundPlan,
   );
+  const activeChinchiroRates = resolveActiveChinchiroRates(snapshot, trackedRound);
 
   return {
     activeRound,
     activeRoundNo: trackedRound?.roundNo,
+    activeChinchiroRates,
     currentGameType: (activeRound?.gameType ??
       snapshot?.session.settings.gameType ??
       "chinchiro") as GameType,
