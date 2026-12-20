@@ -68,6 +68,7 @@ appId: com.ku74n1.pinzorolab
 - evalScript: ${output.needBet = true}
 - evalScript: ${output.outcome = ""}
 - evalScript: ${output.rounds = 0}
+- evalScript: ${output.spectatorChoices = 0}
 - repeat:
     times: 180
     while:
@@ -106,7 +107,7 @@ appId: com.ku74n1.pinzorolab
                 timeout: 10000
             - evalScript: ${output.needBet = false}
       - copyTextFrom:
-          text: "スタートレバーを引く|リール[1-3]を(ビタ押し)?停止|次の局へ（親交代）|カットイン演出: .+|プレミアムフリーズ演出|NEXT PLAYER (親|子) .+。.*TAP TO (START|CONFIRM)"
+          text: "スタートレバーを引く|リール[1-3]を(ビタ押し)?停止|次の局へ（親交代）|^観戦を続ける$|カットイン演出: .+|プレミアムフリーズ演出|NEXT PLAYER (親|子) .+。.*TAP TO (START|CONFIRM)"
           enabled: true
           index: 0
       - evalScript: ${output.action = maestro.copiedText}
@@ -141,7 +142,37 @@ appId: com.ku74n1.pinzorolab
                 optional: true
       - runFlow:
           when:
-            true: ${!output.action.startsWith("NEXT PLAYER ") && output.action !== "プレミアムフリーズ演出" && !output.action.startsWith("カットイン演出") && !output.action.startsWith("次の局へ")}
+            true: ${output.action === "観戦を続ける"}
+          commands:
+            - assertVisible: "観戦中のメンバー：次の局はどうしますか？"
+            - assertVisible:
+                text: "^観戦中メンバーの選択待ち（残り[1-9][0-9]*名）$"
+                enabled: false
+            - takeScreenshot: "04-settled-rejoin-choice-${output.rounds + 1}"
+            - repeat:
+                times: 8
+                while:
+                  visible:
+                    text: "^観戦を続ける$"
+                    enabled: true
+                commands:
+                  - tapOn:
+                      text: "^観戦を続ける$"
+                      enabled: true
+                      index: 0
+                      waitToSettleTimeoutMs: 500
+                  - evalScript: ${output.spectatorChoices += 1}
+            - assertVisible: "観戦を続ける ✓"
+            - assertNotVisible: "^観戦を続ける$"
+            - assertNotVisible: "^観戦中メンバーの選択待ち（残り[0-9]+名）$"
+            - extendedWaitUntil:
+                visible:
+                  text: "次の局へ（親交代）"
+                  enabled: true
+                timeout: 10000
+      - runFlow:
+          when:
+            true: ${!output.action.startsWith("NEXT PLAYER ") && output.action !== "プレミアムフリーズ演出" && !output.action.startsWith("カットイン演出") && output.action !== "観戦を続ける" && !output.action.startsWith("次の局へ")}
           commands:
             - tapOn:
                 text: ${output.action}
@@ -157,7 +188,11 @@ appId: com.ku74n1.pinzorolab
             - takeScreenshot: "04-settled-round-${output.rounds}"
             - tapOn:
                 text: "次の局へ（親交代）"
+                enabled: true
                 waitToSettleTimeoutMs: 2500
+            - extendedWaitUntil:
+                notVisible: "次の局へ（親交代）"
+                timeout: 10000
             - runFlow:
                 when:
                   visible: "参加可能なメンバーが不足しています"
@@ -171,9 +206,15 @@ appId: com.ku74n1.pinzorolab
                       element: "参加メンバーの持ちチップ"
                       direction: DOWN
                       timeout: 10000
+                  - scrollUntilVisible:
+                      element:
+                        text: "^CHIPS$"
+                        index: 2
+                      direction: DOWN
+                      timeout: 10000
                   - runFlow:
                       when:
-                        visible: "観戦中"
+                        visible: "^観戦中$"
                       commands:
                         - evalScript: ${output.outcome = "spectating"}
                   - runFlow:
@@ -186,12 +227,15 @@ appId: com.ku74n1.pinzorolab
                             timeout: 10000
                         - evalScript: ${output.needBet = true}
 - assertTrue:
-    condition: ${output.outcome === "paused" || output.outcome === "spectating"}
-    label: "残高0以下で観戦または2名未満一時停止へ遷移"
+    condition: ${(output.outcome === "paused" || output.outcome === "spectating") && output.spectatorChoices >= 1}
+    label: "残高0以下で精算後の観戦選択を経て観戦または2名未満一時停止へ遷移"
 - runFlow:
     when:
       true: ${output.outcome === "paused"}
     commands:
+      - assertTrue:
+          condition: ${output.spectatorChoices >= 2}
+          label: "2名観戦時は全員分の観戦選択を完了している"
       - takeScreenshot: 05-insufficient-players-paused
       - evalScript: ${output.rebuyAttempts = 0}
       - repeat:
@@ -199,27 +243,42 @@ appId: com.ku74n1.pinzorolab
           while:
             notVisible: "次の局を開始できます"
           commands:
-            - tapOn: "＋チップ（リバイ）"
+            - tapOn:
+                text: "^＋チップ$"
+                enabled: true
+                index: 0
             - extendedWaitUntil:
                 visible: "チップを追加（リバイ）"
                 timeout: 10000
+            - waitForAnimationToEnd
             - runFlow:
                 when:
                   true: ${output.rebuyAttempts === 0}
                 commands:
-                  - assertVisible: "観戦中"
+                  - assertVisible: ".*観戦中.*"
                   - takeScreenshot: 06-add-chips-modal
-            - tapOn: "^[+]5000$"
+            - tapOn:
+                text: "^[+]5000$"
+                retryTapIfNoChange: false
             - tapOn: "^[+]5000 追加$"
+            - extendedWaitUntil:
+                notVisible: "チップを追加（リバイ）"
+                timeout: 10000
             - evalScript: ${output.rebuyAttempts += 1}
             - waitForAnimationToEnd
       - extendedWaitUntil:
           visible: "次の局を開始できます"
           timeout: 10000
       - takeScreenshot: 07-ready-to-resume
-      - tapOn: "次の局を開始"
+      - tapOn:
+          text: "^次の局を開始$"
+          enabled: true
       - extendedWaitUntil:
-          visible: "自由入力 BET"
+          visible: ".* のBET"
+          timeout: 15000
+      - scrollUntilVisible:
+          element: "自由入力 BET"
+          direction: DOWN
           timeout: 15000
       - takeScreenshot: 08-resumed-next-round
 - runFlow:
@@ -235,24 +294,39 @@ appId: com.ku74n1.pinzorolab
             true: ${!output.returnScheduled}
           commands:
             - scrollUntilVisible:
-                element: "＋チップ"
+                element: "^＋チップ$"
                 direction: UP
                 timeout: 10000
-            - tapOn: "＋チップ"
+            - tapOn:
+                text: "^＋チップ$"
+                enabled: true
+                index: 0
             - extendedWaitUntil:
                 visible: "チップを追加（リバイ）"
                 timeout: 10000
+            - waitForAnimationToEnd
             - runFlow:
                 when:
                   true: ${output.rebuyAttempts === 0}
                 commands:
-                  - assertVisible: "観戦中"
+                  - assertVisible: ".*観戦中.*"
                   - takeScreenshot: 06-add-chips-modal
-            - tapOn: "^[+]5000$"
+            - tapOn:
+                text: "^[+]5000$"
+                retryTapIfNoChange: false
             - tapOn: "^[+]5000 追加$"
+            - extendedWaitUntil:
+                notVisible: "チップを追加（リバイ）"
+                timeout: 10000
             - evalScript: ${output.rebuyAttempts += 1}
             - scrollUntilVisible:
                 element: "参加メンバーの持ちチップ"
+                direction: DOWN
+                timeout: 10000
+            - scrollUntilVisible:
+                element:
+                  text: "^CHIPS$"
+                  index: 2
                 direction: DOWN
                 timeout: 10000
             - runFlow:
@@ -262,3 +336,4 @@ appId: com.ku74n1.pinzorolab
                   - evalScript: ${output.returnScheduled = true}
       - assertVisible: "次局復帰予定"
       - takeScreenshot: 07-pending-return-mid-round
+- assertNotVisible: "表示エラーが発生しました"
