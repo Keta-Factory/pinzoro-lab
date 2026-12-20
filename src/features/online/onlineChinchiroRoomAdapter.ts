@@ -161,6 +161,9 @@ export function createOnlineChinchiroRoomBridge(
     if (persisted && persisted.roundNo === tracked.roundNo && persisted.gameType === "chinchiro") {
       return persisted.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
     }
+    if (persisted === null) {
+      return DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
+    }
     return tracked.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
   };
 

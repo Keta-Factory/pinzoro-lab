@@ -510,7 +510,10 @@ export default function LocalPlayScreen() {
         timingPhase={settingsTimingPhase}
         applyFromRoundNo={nextApplyRoundNo}
         currentRoundNo={hasActiveUnsettledChinchiro ? session.rounds.length + 1 : null}
-        onSave={updateChinchiroSettings}
+        onSave={(next) => {
+          updateChinchiroSettings(next);
+          return true;
+        }}
         onClose={() => setSettingsModalOpen(false)}
       />
     </SafeAreaView>

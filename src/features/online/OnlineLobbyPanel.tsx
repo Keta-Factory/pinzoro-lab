@@ -240,7 +240,10 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
         showVitaControl={false}
         timingPhase="before_start"
         applyFromRoundNo={1}
-        onSave={(next) => setChinchiroRates(next.handRates)}
+        onSave={(next) => {
+          setChinchiroRates(next.handRates);
+          return true;
+        }}
         onClose={() => setSettingsModalOpen(false)}
       />
     </ScrollView>

@@ -27,6 +27,10 @@ import {
   resolveOnlineChinchiroRoundFromEvent,
 } from "@/domain/session/onlineRoundSync";
 import { createOnlineChinchiroRoomBridge } from "@/features/online/onlineChinchiroRoomAdapter";
+import {
+  createOnlineHostActionCore,
+  type OnlineHostRepository,
+} from "@/features/online/onlineHostActionCore";
 import { toSnapshotSyncFields } from "@/features/online/onlineRoomViewState";
 import type { RoomSnapshot } from "@/infrastructure/db/sessionRepository";
 import type { RoomChannel } from "@/infrastructure/realtime/roomChannel";
@@ -180,13 +184,34 @@ function createBridgeForBoundary(options: {
 }
 
 describe("online chinchiro rejoin boundary: rate healing and external service", () => {
-  it("DB正本によるchinchiroRates自己修復で修復前rollIdの確定と進行中抽選を無効化し正本レートで再抽選できる", async () => {
+  it("未検証カスタム率イベントをDB正本検証で遮断し、先行開始後のDB正本自己修復で修復前rollIdと進行中抽選を無効化して正本レートで再抽選できる", async () => {
     const staleLineupSnap = createSnapshot({
       roundCount: 1,
       lineupRoundNo: 1,
       sessionRates: DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
     });
-    const forgedRound2 = resolveOnlineChinchiroRoundFromEvent({
+    expect(
+      resolveOnlineChinchiroRoundFromEvent({
+        sessionStatus: "playing",
+        gameType: "chinchiro",
+        roundCount: 1,
+        baseBet: 100,
+        maxRolls: 3,
+        participants: staleLineupSnap.participants,
+        lastRound: { cycleNo: 1, parentParticipantId: P1 },
+        persistedLineup: staleLineupSnap.session.settings.activeRoundLineup,
+        event: {
+          roundNo: 2,
+          cycleNo: 1,
+          parentId: P1,
+          childIds: [P2],
+          baseBet: 100,
+          chinchiroRates: PINZORO_100,
+        },
+      }),
+    ).toBeNull();
+
+    const provisionalRound2 = resolveOnlineChinchiroRoundFromEvent({
       sessionStatus: "playing",
       gameType: "chinchiro",
       roundCount: 1,
@@ -201,17 +226,17 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
         parentId: P1,
         childIds: [P2],
         baseBet: 100,
-        chinchiroRates: PINZORO_100,
       },
     });
-    if (!forgedRound2) throw new Error("expected forged round 2");
+    if (!provisionalRound2) throw new Error("expected provisional round 2");
+    expect(provisionalRound2.chinchiroRates).toEqual(DEFAULT_CHINCHIRO_HAND_RATE_SETTING);
 
     const h = createBridgeForBoundary({
       snapshot: staleLineupSnap,
-      initialTracked: forgedRound2,
+      initialTracked: provisionalRound2,
     });
-    const forgedRoll = await h.bridge.requestMyRoll(`2:${P1}:0`);
-    expect(forgedRoll?.dice).toEqual([1, 1, 1]);
+    const provisionalRoll = await h.bridge.requestMyRoll(`2:${P1}:0`);
+    expect(provisionalRoll).not.toBeNull();
 
     const authoritativeSnap = createSnapshot({
       roundCount: 1,
@@ -225,11 +250,11 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
     );
     expect(h.trackedRoundRef.current?.chinchiroRates).toEqual(ARASHI_100);
 
-    expect(await h.bridge.commitMyRoll(`2:${P1}:0`, forgedRoll?.rollId ?? "")).toBe(false);
+    expect(await h.bridge.commitMyRoll(`2:${P1}:0`, provisionalRoll?.rollId ?? "")).toBe(false);
 
     const authoritativeRoll = await h.bridge.requestMyRoll(`2:${P1}:0`);
     expect(authoritativeRoll).not.toBeNull();
-    expect(authoritativeRoll?.rollId).not.toBe(forgedRoll?.rollId);
+    expect(authoritativeRoll?.rollId).not.toBe(provisionalRoll?.rollId);
     expect(evaluateHand(authoritativeRoll?.dice ?? [1, 2, 3]).kind).toBe("ARASHI");
     expect(await h.bridge.commitMyRoll(`2:${P1}:0`, authoritativeRoll?.rollId ?? "")).toBe(true);
 
@@ -238,7 +263,7 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
     ) => void;
     const asyncHarness = createBridgeForBoundary({
       snapshot: staleLineupSnap,
-      initialTracked: forgedRound2,
+      initialTracked: provisionalRound2,
       rollDice: () =>
         new Promise((resolve) => {
           resolveAsyncDice = resolve;
@@ -352,5 +377,71 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
     ).toBe(true);
     expect(h.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
     expect(h.trackedRoundRef.current?.chinchiroRolls).toHaveLength(2);
+  });
+
+  it("再入室同期後にrefreshが失敗した場合、updateChinchiroRatesはfalseで中止し現在局の役確率と投球履歴を維持する", async () => {
+    const snap = createSnapshot({ sessionRates: PINZORO_100, lineupRates: PINZORO_100 });
+    const h = createBridgeForBoundary({ snapshot: snap });
+    expect(
+      h.bridge.applyStateSync({
+        roundNo: 1,
+        parentId: P1,
+        childIds: [P2],
+        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] }],
+      }),
+    ).toBe(true);
+
+    const updateSessionChinchiroRates = vi.fn(async () => snap.session);
+    const broadcast = vi.fn(async () => undefined);
+    const setError = vi.fn();
+    const repository: OnlineHostRepository = {
+      recordOnlineRound: vi.fn(async () => undefined),
+      updateSessionActiveLineup: vi.fn(async () => snap.session),
+      updateSessionShortageSpectators: vi.fn(async () => snap.session),
+      startOnlineSessionWithLineup: vi.fn(async () => snap.session),
+      updateSessionGameType: vi.fn(async () => snap.session),
+      updateSessionChinchiroRates,
+      addChipsToParticipant: vi.fn(async () => undefined),
+      updateSessionStatus: vi.fn(async () => snap.session),
+    };
+    const updateSnapshot = vi.fn((next: RoomSnapshot | null) => {
+      h.snapshotRef.current = next;
+    });
+    const updateTrackedRound = vi.fn((next: TrackedActiveRound | null) => {
+      h.trackedRoundRef.current = next;
+    });
+    const hostCore = createOnlineHostActionCore({
+      sessionId: "session-1",
+      isHostRef: { current: true },
+      channelRef: { current: { broadcast, unsubscribe: vi.fn() } },
+      snapshotRef: h.snapshotRef,
+      trackedRoundRef: h.trackedRoundRef,
+      pendingStartRef: { current: null },
+      pendingBlackjackActionsRef: { current: [] },
+      isTransitioningRef: { current: false },
+      settlingRoundNoRef: { current: null },
+      setIsSettling: vi.fn(),
+      enqueueHostMutation: (task) => task(),
+      runHostMutation: async (task) => {
+        await task();
+      },
+      refresh: async () => null,
+      updateSnapshot,
+      updateTrackedRound,
+      setLastEventText: vi.fn(),
+      setError,
+      repository,
+    });
+
+    expect(await hostCore.updateChinchiroRates(ARASHI_100)).toBe(false);
+    expect(updateSessionChinchiroRates).not.toHaveBeenCalled();
+    expect(updateSnapshot).not.toHaveBeenCalled();
+    expect(updateTrackedRound).not.toHaveBeenCalled();
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(setError).toHaveBeenCalled();
+    expect(h.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
+    expect(h.trackedRoundRef.current?.chinchiroRolls).toEqual([
+      { actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] },
+    ]);
   });
 });
