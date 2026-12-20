@@ -12,7 +12,10 @@ import type { ChinchiroRateWarningLevel } from "@/domain/games/chinchiro/gameSet
 import { OnlineActiveRoundSection } from "@/features/online/OnlineActiveRoundSection";
 import { OnlineParticipantRoster } from "@/features/online/OnlineParticipantRoster";
 import { IdlePlayingPanel, SelfStatusBanner } from "@/features/online/OnlineRoomPanels";
-import type { OnlineRoundBlock } from "@/features/online/onlineRoomViewState";
+import {
+  type OnlineRoundBlock,
+  resolveOnlineNextApplyRoundNo,
+} from "@/features/online/onlineRoomViewState";
 import { useOnlineRoomSession } from "@/features/online/useOnlineRoomSession";
 import { AddChipsModal } from "@/features/session/AddChipsModal";
 import { ChinchiroSettingsEntryButton } from "@/features/session/ChinchiroSettingsEntryButton";
@@ -118,8 +121,11 @@ function resolveOnlineSettingsViewState(room: ReturnType<typeof useOnlineRoomSes
     hasActiveUnsettledChinchiro &&
     room.activeChinchiroRates !== null &&
     !areChinchiroHandRateSettingsEqual(room.activeChinchiroRates, savedChinchiroRates);
-  const nextApplyRoundNo =
-    status === "waiting" ? 1 : snapshot.roundCount + (hasActiveUnsettledChinchiro ? 2 : 1);
+  const nextApplyRoundNo = resolveOnlineNextApplyRoundNo({
+    status,
+    roundCount: snapshot.roundCount,
+    activeRoundNo: room.activeRoundNo,
+  });
   const activeRoundSettings =
     hasActiveUnsettledChinchiro && room.activeChinchiroRates
       ? { handRates: room.activeChinchiroRates, vitaFrequency: "none" as const }
@@ -328,9 +334,7 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
         timingPhase={settingsTimingPhase}
         applyFromRoundNo={nextApplyRoundNo}
         currentRoundNo={currentRoundNo}
-        onSave={(next) => {
-          void room.updateChinchiroRates(next.handRates);
-        }}
+        onSave={(next) => room.updateChinchiroRates(next.handRates)}
         onClose={() => setSettingsModalOpen(false)}
       />
     </ScrollView>

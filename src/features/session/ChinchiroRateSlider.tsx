@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "react";
 import {
+  type AccessibilityActionEvent,
   type GestureResponderEvent,
   type LayoutChangeEvent,
   PanResponder,
@@ -66,12 +67,24 @@ export function ChinchiroRateSlider({
     touchWidthRef.current = event.nativeEvent.layout.width;
   };
 
+  const handleAccessibilityAction = (event: AccessibilityActionEvent) => {
+    if (disabled) return;
+    if (event.nativeEvent.actionName === "increment") {
+      onChange(clampPercent(clampedValue + 1));
+    } else if (event.nativeEvent.actionName === "decrement") {
+      onChange(clampPercent(clampedValue - 1));
+    }
+  };
+
   return (
     <View
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
       accessibilityValue={{ min: 0, max: 100, now: Math.round(clampedValue) }}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={handleAccessibilityAction}
       onLayout={handleLayout}
       style={[styles.touchArea, disabled && styles.disabled]}
       {...panResponder.panHandlers}

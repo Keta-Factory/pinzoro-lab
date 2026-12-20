@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   areChinchiroHandRateSettingsEqual,
+  areChinchiroMatchSettingsEqual,
   createRateDraftFromSetting,
   DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
   formatChinchiroApplyTimingText,
@@ -429,5 +430,47 @@ describe("5-level vita frequency and freeze exemption", () => {
         currentRoundNo: null,
       }),
     ).toBe("変更は次にチンチロを開始する局から全員に適用されます");
+  });
+
+  it("areChinchiroMatchSettingsEqualは同一設定・ビタ頻度のみ変更・役確率のみ変更を正確に区別する", () => {
+    const baseDefault = {
+      handRates: DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+      vitaFrequency: "normal" as const,
+    };
+    const customA = {
+      handRates: {
+        mode: "custom" as const,
+        rates: { arashi: 10, pinzoro: 20, hifumi: 0, shigoro: 5 },
+      },
+      vitaFrequency: "high" as const,
+    };
+    const customSame = {
+      handRates: {
+        mode: "custom" as const,
+        rates: { arashi: 10, pinzoro: 20, hifumi: 0, shigoro: 5 },
+      },
+      vitaFrequency: "high" as const,
+    };
+
+    expect(areChinchiroMatchSettingsEqual(baseDefault, { ...baseDefault })).toBe(true);
+    expect(areChinchiroMatchSettingsEqual(customA, customSame)).toBe(true);
+    expect(
+      areChinchiroMatchSettingsEqual(baseDefault, { ...baseDefault, vitaFrequency: "always" }),
+    ).toBe(false);
+    expect(areChinchiroMatchSettingsEqual(customA, { ...customA, vitaFrequency: "low" })).toBe(
+      false,
+    );
+    expect(
+      areChinchiroMatchSettingsEqual(baseDefault, { ...customA, vitaFrequency: "normal" }),
+    ).toBe(false);
+    expect(
+      areChinchiroMatchSettingsEqual(customA, {
+        handRates: {
+          mode: "custom",
+          rates: { arashi: 10, pinzoro: 21, hifumi: 0, shigoro: 5 },
+        },
+        vitaFrequency: "high",
+      }),
+    ).toBe(false);
   });
 });

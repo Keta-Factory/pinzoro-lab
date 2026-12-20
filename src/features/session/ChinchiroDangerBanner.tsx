@@ -4,13 +4,13 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
   withTiming,
 } from "react-native-reanimated";
 import { CHINCHIRO_DANGER_BANNER_TEXT } from "@/domain/games/chinchiro/gameSettings.data";
+import { useLiveReducedMotion } from "@/features/session/useLiveReducedMotion";
 
 interface ChinchiroDangerBannerProps {
   readonly testID?: string;
@@ -19,7 +19,7 @@ interface ChinchiroDangerBannerProps {
 export function ChinchiroDangerBanner({
   testID = "chinchiro-danger-banner",
 }: ChinchiroDangerBannerProps) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const pulse = useSharedValue(1);
 
   useEffect(() => {

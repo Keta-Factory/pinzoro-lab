@@ -245,7 +245,10 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
         showVitaControl
         timingPhase="before_start"
         applyFromRoundNo={1}
-        onSave={setChinchiroSettings}
+        onSave={(next) => {
+          setChinchiroSettings(next);
+          return true;
+        }}
         onClose={() => setSettingsModalOpen(false)}
       />
     </ScrollView>

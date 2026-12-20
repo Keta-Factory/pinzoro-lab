@@ -4,7 +4,6 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -14,6 +13,7 @@ import {
   CHINCHIRO_RATE_WARNING_META,
   type ChinchiroRateWarningLevel,
 } from "@/domain/games/chinchiro/gameSettings.data";
+import { useLiveReducedMotion } from "@/features/session/useLiveReducedMotion";
 
 interface ChinchiroSettingsEntryButtonProps {
   readonly warningLevel: ChinchiroRateWarningLevel;
@@ -32,7 +32,7 @@ export function ChinchiroSettingsEntryButton({
   testID = "chinchiro-settings-entry",
   onPress,
 }: ChinchiroSettingsEntryButtonProps) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const meta = CHINCHIRO_RATE_WARNING_META[warningLevel];
   const isDanger = meta.showDangerBanner;
   const hasRedGlow = meta.redGlow;

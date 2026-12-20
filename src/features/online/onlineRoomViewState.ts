@@ -138,6 +138,21 @@ function resolveShortageSpectatorIds(snapshot: RoomSnapshot | null): readonly st
   });
 }
 
+export function resolveOnlineNextApplyRoundNo(input: {
+  readonly status: "waiting" | "playing" | "finished";
+  readonly roundCount: number;
+  readonly activeRoundNo?: number;
+}): number {
+  if (input.status === "waiting") {
+    return 1;
+  }
+  const latestRoundNo =
+    input.status === "playing" && input.activeRoundNo !== undefined
+      ? Math.max(input.roundCount, input.activeRoundNo)
+      : input.roundCount;
+  return latestRoundNo + 1;
+}
+
 function resolveActiveChinchiroRates(
   snapshot: RoomSnapshot | null,
   trackedRound: TrackedActiveRound | null,
@@ -152,6 +167,9 @@ function resolveActiveChinchiroRates(
     persistedLineup.gameType === "chinchiro"
   ) {
     return persistedLineup.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
+  }
+  if (persistedLineup === null) {
+    return DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
   }
   return trackedRound.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
 }

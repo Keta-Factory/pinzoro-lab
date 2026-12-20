@@ -198,6 +198,17 @@ function resolvePendingOnlineRoundStart(
   return { resolved, consumed: true };
 }
 
+function needsDbLineupForCustomChinchiroRates(
+  event: PendingOnlineRoundStart,
+  snapshot: OnlineRoundSnapshotSyncInput,
+): boolean {
+  if (event.type !== "NEXT_ROUND_STARTED" || event.chinchiroRates?.mode !== "custom") {
+    return false;
+  }
+  const persisted = snapshot.persistedLineup;
+  return !(persisted && persisted.roundNo === event.roundNo && persisted.gameType === "chinchiro");
+}
+
 export function applyOnlineRoundStartEvent(input: {
   readonly currentTracked: TrackedActiveRound | null;
   readonly snapshot: OnlineRoundSnapshotSyncInput | null;
@@ -219,6 +230,9 @@ export function applyOnlineRoundStartEvent(input: {
   }
   if (matchesCurrentTrackedRoundForEvent(currentTracked, event)) {
     return { action: "ignore" };
+  }
+  if (needsDbLineupForCustomChinchiroRates(event, snapshot)) {
+    return deferIfNotSuperseded(event, currentPending, false);
   }
 
   const { resolved, consumed } = resolvePendingOnlineRoundStart({ ...snapshot, pending: event });
@@ -256,6 +270,12 @@ export function reconcilePendingStartOnSnapshot(
     return { trackedRound: reconciled, nextPending: null };
   }
   if (matchesCurrentTrackedRoundForEvent(reconciled, pending)) {
+    return { trackedRound: reconciled, nextPending: null };
+  }
+  if (
+    syncFields.persistedLineup === null &&
+    needsDbLineupForCustomChinchiroRates(pending, syncFields)
+  ) {
     return { trackedRound: reconciled, nextPending: null };
   }
   const { resolved, consumed } = resolvePendingOnlineRoundStart({ ...syncFields, pending });

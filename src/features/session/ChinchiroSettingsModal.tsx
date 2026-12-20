@@ -36,7 +36,7 @@ interface ChinchiroSettingsModalProps {
   readonly timingPhase: "before_start" | "in_round" | "between_rounds" | "other_game";
   readonly applyFromRoundNo: number;
   readonly currentRoundNo?: number | null;
-  readonly onSave: (settings: ChinchiroMatchSettings) => void;
+  readonly onSave: (settings: ChinchiroMatchSettings) => Promise<boolean> | boolean;
   readonly onClose: () => void;
 }
 
@@ -76,8 +76,18 @@ export function ChinchiroSettingsModal({
   const [vitaFrequency, setVitaFrequency] = useState<VitaFrequencyPreset>(
     savedSettings.vitaFrequency,
   );
+  const [isSaving, setIsSaving] = useState(false);
+  const isSavingRef = useRef(false);
+  const isMountedRef = useRef(true);
   const wasVisibleRef = useRef(false);
   const lastSyncedRef = useRef<ChinchiroMatchSettings>(savedSettings);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const justOpened = visible && !wasVisibleRef.current;
@@ -94,6 +104,7 @@ export function ChinchiroSettingsModal({
   }, [readOnly, savedSettings, visible]);
 
   const validation = validateRateDraft(rateDraft);
+  const isSubmitting = busy || isSaving;
   const timingMessage = formatChinchiroApplyTimingText({
     phase: timingPhase,
     applyFromRoundNo,
@@ -106,17 +117,31 @@ export function ChinchiroSettingsModal({
   );
 
   const handleResetDefault = () => {
+    if (isSubmitting) return;
     setRateDraft(createRateDraftFromSetting(DEFAULT_CHINCHIRO_HAND_RATE_SETTING));
     setVitaFrequency(showVitaControl ? "normal" : "none");
   };
 
-  const handleSave = () => {
-    if (readOnly || busy || !validation.valid) return;
-    onSave({
-      handRates: validation.setting,
-      vitaFrequency: showVitaControl ? vitaFrequency : "none",
-    });
-    onClose();
+  const handleSave = async () => {
+    if (readOnly || busy || isSavingRef.current || !validation.valid) return;
+    isSavingRef.current = true;
+    setIsSaving(true);
+    try {
+      const saved = await onSave({
+        handRates: validation.setting,
+        vitaFrequency: showVitaControl ? vitaFrequency : "none",
+      });
+      if (saved && isMountedRef.current) {
+        onClose();
+      }
+    } catch {
+      return;
+    } finally {
+      isSavingRef.current = false;
+      if (isMountedRef.current) {
+        setIsSaving(false);
+      }
+    }
   };
 
   return (
@@ -148,7 +173,8 @@ export function ChinchiroSettingsModal({
           <View style={styles.actions}>
             <Pressable
               testID="chinchiro-settings-cancel"
-              style={styles.cancelButton}
+              disabled={isSubmitting}
+              style={[styles.cancelButton, isSubmitting && styles.disabled]}
               onPress={onClose}
             >
               <Text style={styles.cancelText}>{readOnly ? "閉じる" : "キャンセル"}</Text>
@@ -156,11 +182,11 @@ export function ChinchiroSettingsModal({
             {!readOnly && (
               <Pressable
                 testID="chinchiro-settings-save"
-                disabled={busy || !validation.valid}
-                style={[styles.saveButton, (busy || !validation.valid) && styles.disabled]}
-                onPress={handleSave}
+                disabled={isSubmitting || !validation.valid}
+                style={[styles.saveButton, (isSubmitting || !validation.valid) && styles.disabled]}
+                onPress={() => void handleSave()}
               >
-                <Text style={styles.saveText}>{busy ? "保存中..." : "保存する"}</Text>
+                <Text style={styles.saveText}>{isSubmitting ? "保存中..." : "保存する"}</Text>
               </Pressable>
             )}
           </View>

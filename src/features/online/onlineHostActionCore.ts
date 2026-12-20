@@ -474,13 +474,27 @@ export function createOnlineHostActionCore(deps: OnlineHostActionCoreDeps) {
     }
   };
 
-  const updateChinchiroRates = (chinchiroRates: ChinchiroHandRateSetting) =>
-    deps.runHostMutation(async () => {
-      if (!deps.isHostRef.current || !isValidChinchiroHandRateSetting(chinchiroRates)) return;
-      if (!repository.updateSessionChinchiroRates) return;
-      const targetSnap = (await deps.refresh()) ?? deps.snapshotRef.current;
-      if (!targetSnap || targetSnap.session.status === "finished") return;
-      const updatedSession = await repository.updateSessionChinchiroRates(
+  const updateChinchiroRates = async (
+    chinchiroRates: ChinchiroHandRateSetting,
+  ): Promise<boolean> => {
+    const persistRates = repository.updateSessionChinchiroRates;
+    if (
+      !deps.isHostRef.current ||
+      !isValidChinchiroHandRateSetting(chinchiroRates) ||
+      !persistRates
+    ) {
+      return false;
+    }
+    let saved = false;
+    await deps.runHostMutation(async () => {
+      if (!deps.isHostRef.current) return;
+      const targetSnap = await deps.refresh();
+      if (!targetSnap) {
+        deps.setError("最新のルーム情報を取得できないため、チンチロ設定を更新できませんでした");
+        return;
+      }
+      if (targetSnap.session.status === "finished") return;
+      const updatedSession = await persistRates(
         deps.sessionId,
         targetSnap.session.settings,
         chinchiroRates,
@@ -491,11 +505,14 @@ export function createOnlineHostActionCore(deps: OnlineHostActionCoreDeps) {
           ? "チンチロ設定を更新しました（次の局から全員に適用）"
           : "チンチロ設定を更新しました",
       );
+      saved = true;
       await deps.channelRef.current?.broadcast({
         type: "CHINCHIRO_SETTINGS_UPDATED",
         chinchiroRates,
       });
     }, "チンチロ設定の更新に失敗しました");
+    return saved;
+  };
 
   return {
     settleIfHost,
