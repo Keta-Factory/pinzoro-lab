@@ -1,3 +1,4 @@
+import type { ChinchiroHandRateSetting } from "@/domain/games/chinchiro/gameSettings";
 import type {
   ChinchiroRollAttemptIdentity,
   ChinchiroRoundState,
@@ -22,6 +23,7 @@ export interface OnlineChinchiroRoomContext {
   readonly isTurnBannerReady: boolean;
   readonly activeRound: TrackedChinchiroRound | null;
   readonly participantNames: Readonly<Record<string, string>>;
+  readonly activeChinchiroRates?: ChinchiroHandRateSetting;
 }
 
 export interface OnlineChinchiroRollRequest {
@@ -137,7 +139,9 @@ export interface OnlineChinchiroSettlementRecord {
   readonly chipDeltas: Readonly<Record<string, number>>;
 }
 
-export type OnlineChinchiroDiceRoller = () => DiceRoll | Promise<DiceRoll>;
+export type OnlineChinchiroDiceRoller = (
+  handRates?: ChinchiroHandRateSetting,
+) => DiceRoll | Promise<DiceRoll>;
 
 export interface OnlineChinchiroRoomStatePort {
   readState(): OnlineChinchiroRoomContext;

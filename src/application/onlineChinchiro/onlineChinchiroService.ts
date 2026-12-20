@@ -29,7 +29,7 @@ import {
   validateRollRequest,
   validateTurnAttempt,
 } from "@/application/onlineChinchiro/onlineChinchiroValidation";
-import { rollThreeDice } from "@/domain/games/chinchiro/probability";
+import { rollThreeDiceWithSettings } from "@/domain/games/chinchiro/gameSettings";
 import {
   applyVerifiedRollToRound,
   type ChinchiroRollAttemptIdentity,
@@ -52,7 +52,8 @@ export function createOnlineChinchiroService(
   deps: OnlineChinchiroServiceDeps,
 ): OnlineChinchiroService {
   const { statePort, broadcastPort, settlementPort, errorPort } = deps;
-  const rollDice = deps.rollDice ?? (() => rollThreeDice());
+  const rollDice: OnlineChinchiroDiceRoller =
+    deps.rollDice ?? ((handRates) => rollThreeDiceWithSettings(handRates));
 
   let pendingEpoch = 0;
   let rollSeq = 0;
@@ -159,7 +160,7 @@ export function createOnlineChinchiroService(
     scopedKey: string,
     capturedEpoch: number,
   ): Promise<ExecuteOnlineChinchiroRollResult> => {
-    const dice = await rollDice();
+    const dice = await rollDice(statePort.readState().activeChinchiroRates);
     if (capturedEpoch !== pendingEpoch) {
       return { accepted: false, reason: "ROUND_MISMATCH" };
     }

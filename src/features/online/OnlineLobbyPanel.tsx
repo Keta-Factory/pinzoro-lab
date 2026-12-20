@@ -2,6 +2,13 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GAME_CATALOG } from "@/domain/games/catalog.data";
 import {
+  type ChinchiroHandRateSetting,
+  DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+  formatRatePercent,
+  getEffectiveHandRatePercents,
+  getMaxHandRateWarningLevel,
+} from "@/domain/games/chinchiro/gameSettings";
+import {
   DEFAULT_PRESENTATION_FREQUENCY,
   type PresentationFrequency,
 } from "@/domain/games/chinchiro/presentationFrequency.data";
@@ -9,6 +16,8 @@ import type { GameType } from "@/domain/session/session";
 import { useAuth } from "@/features/auth/AuthContext";
 import { PresentationFrequencySelector } from "@/features/games/chinchiro/PresentationFrequencySelector";
 import { QrJoinScannerModal } from "@/features/online/QrJoinScannerModal";
+import { ChinchiroSettingsEntryButton } from "@/features/session/ChinchiroSettingsEntryButton";
+import { ChinchiroSettingsModal } from "@/features/session/ChinchiroSettingsModal";
 import { supabaseSessionRepository } from "@/infrastructure/db/sessionRepository";
 
 const INITIAL_CHIP_OPTIONS = [1000, 2000, 5000] as const;
@@ -28,10 +37,21 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
   const [presentationFrequency, setPresentationFrequency] = useState<PresentationFrequency>(
     DEFAULT_PRESENTATION_FREQUENCY,
   );
+  const [chinchiroRates, setChinchiroRates] = useState<ChinchiroHandRateSetting>(
+    DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+  );
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [inviteCode, setInviteCode] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const settingsWarningLevel = getMaxHandRateWarningLevel(chinchiroRates);
+  const effectiveRates = getEffectiveHandRatePercents(chinchiroRates);
+  const rateSummaryText =
+    chinchiroRates.mode === "default"
+      ? "役確率：既定（216通り等確率・ビタ押し無効）"
+      : `嵐 ${formatRatePercent(effectiveRates.arashi)}% / ピン ${formatRatePercent(effectiveRates.pinzoro)}% / ヒフミ ${formatRatePercent(effectiveRates.hifumi)}% / シゴロ ${formatRatePercent(effectiveRates.shigoro)}%（ビタ押し無効）`;
 
   const handleCreateRoom = async () => {
     if (!user || busy) return;
@@ -44,6 +64,7 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
         initialChips,
         baseBet,
         presentationFrequency,
+        chinchiroRates: gameType === "chinchiro" ? chinchiroRates : undefined,
       });
       onEnterRoom(session.id);
     } catch (err: unknown) {
@@ -141,11 +162,24 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
             </View>
 
             {gameType === "chinchiro" && (
-              <PresentationFrequencySelector
-                variant="online"
-                value={presentationFrequency}
-                onChange={setPresentationFrequency}
-              />
+              <>
+                <PresentationFrequencySelector
+                  variant="online"
+                  value={presentationFrequency}
+                  onChange={setPresentationFrequency}
+                />
+                <View style={styles.settingsRow}>
+                  <View style={styles.settingsSummaryCol}>
+                    <Text style={styles.label}>チンチロ役確率</Text>
+                    <Text style={styles.subText}>{rateSummaryText}</Text>
+                  </View>
+                  <ChinchiroSettingsEntryButton
+                    warningLevel={settingsWarningLevel}
+                    label="設定を開く"
+                    onPress={() => setSettingsModalOpen(true)}
+                  />
+                </View>
+              </>
             )}
 
             <Pressable
@@ -198,6 +232,16 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
           void handleJoinRoom(code);
         }}
         onClose={() => setScannerOpen(false)}
+      />
+
+      <ChinchiroSettingsModal
+        visible={settingsModalOpen}
+        savedSettings={{ handRates: chinchiroRates, vitaFrequency: "none" }}
+        showVitaControl={false}
+        timingPhase="before_start"
+        applyFromRoundNo={1}
+        onSave={(next) => setChinchiroRates(next.handRates)}
+        onClose={() => setSettingsModalOpen(false)}
       />
     </ScrollView>
   );
@@ -260,6 +304,21 @@ const styles = StyleSheet.create({
   optionRow: {
     flexDirection: "row",
     gap: 8,
+  },
+  settingsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    backgroundColor: "#14141F",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#2E2E42",
+    padding: 10,
+  },
+  settingsSummaryCol: {
+    flex: 1,
+    gap: 4,
   },
   pill: {
     flex: 1,

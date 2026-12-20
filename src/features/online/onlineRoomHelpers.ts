@@ -3,7 +3,7 @@ import type { PlayingCard } from "@/domain/games/blackjack/cards";
 import type { BlackjackAction } from "@/domain/games/blackjack/roundState";
 import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
 import { isValidOnlineLineupForParticipants } from "@/domain/session/onlineRoundSync";
-import type { RoundLineup } from "@/domain/session/participation";
+import { isFixedBetShortageAmount, type RoundLineup } from "@/domain/session/participation";
 import type { GameType } from "@/domain/session/session";
 import {
   type OnlineRoundBlock,
@@ -29,6 +29,10 @@ export function buildActiveRoundLineup(
   lineup: RoundLineup,
   dealVersion = 1,
 ): ActiveRoundLineup {
+  const customRates =
+    gameType === "chinchiro" && snap.session.settings.chinchiroRates?.mode === "custom"
+      ? snap.session.settings.chinchiroRates
+      : undefined;
   return {
     roundNo: snap.roundCount + 1,
     cycleNo: lineup.cycleNo,
@@ -37,6 +41,7 @@ export function buildActiveRoundLineup(
     childIds: [...lineup.childIds],
     baseBet: snap.session.settings.baseBet,
     dealVersion,
+    ...(customRates !== undefined ? { chinchiroRates: customRates } : {}),
   };
 }
 
@@ -160,5 +165,26 @@ export async function broadcastDealtRound(
     });
     return;
   }
-  await channel?.broadcast({ type: "NEXT_ROUND_STARTED", ...lineupPayload });
+  await channel?.broadcast({
+    type: "NEXT_ROUND_STARTED",
+    ...lineupPayload,
+    ...(lineup.chinchiroRates !== undefined ? { chinchiroRates: lineup.chinchiroRates } : {}),
+  });
+}
+
+export function needsShortageSpectatorsSyncOnStart(
+  currentSnap: RoomSnapshot | null,
+  trackedRound: TrackedActiveRound,
+): boolean {
+  if (!currentSnap) return false;
+  const { parentId, childIds } = trackedRound.round.state;
+  const lineupIds = new Set([parentId, ...childIds]);
+  const acknowledgedSet = new Set(currentSnap.session.settings.shortageSpectatorIds ?? []);
+  const { baseBet } = currentSnap.session.settings;
+  return currentSnap.participants.some(
+    (participant) =>
+      !lineupIds.has(participant.id) &&
+      isFixedBetShortageAmount(participant.currentChips, baseBet) &&
+      !acknowledgedSet.has(participant.id),
+  );
 }

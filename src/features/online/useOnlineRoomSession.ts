@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ActiveRound } from "@/domain/games/activeRound";
 import type { BlackjackAction, BlackjackActionAttempt } from "@/domain/games/blackjack/roundState";
 import { getGameCatalogEntry } from "@/domain/games/catalog.data";
+import type { ChinchiroHandRateSetting } from "@/domain/games/chinchiro/gameSettings";
 import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
 import {
   createInitialOnlineTurnBannerGateState,
@@ -29,11 +30,7 @@ import {
   reconcileTrackedRoundWithSnapshot,
   resolveSubmittedBlackjackAttempt,
 } from "@/domain/session/onlineRoundSync";
-import {
-  isFixedBetShortageAmount,
-  type ParticipantTableStatus,
-  type RoundLineup,
-} from "@/domain/session/participation";
+import type { ParticipantTableStatus, RoundLineup } from "@/domain/session/participation";
 import type { GameType } from "@/domain/session/session";
 import { useAuth } from "@/features/auth/AuthContext";
 import type { AuthoritativeChinchiroRoll } from "@/features/games/chinchiro/renderers/types";
@@ -42,7 +39,10 @@ import {
   type OnlineChinchiroRoomBridge,
   resolveActiveChinchiroTurnMeta,
 } from "@/features/online/onlineChinchiroRoomAdapter";
-import { formatBlackjackActionEventText } from "@/features/online/onlineRoomHelpers";
+import {
+  formatBlackjackActionEventText,
+  needsShortageSpectatorsSyncOnStart,
+} from "@/features/online/onlineRoomHelpers";
 import {
   deriveRoomViewState,
   type OnlineRoundBlock,
@@ -58,27 +58,11 @@ import { type RoomChannel, subscribeOnlineRoom } from "@/infrastructure/realtime
 
 const TURN_BANNER_ACK_RETRY_MS = 3000;
 
-function needsShortageSpectatorsSyncOnStart(
-  currentSnap: RoomSnapshot | null,
-  trackedRound: TrackedActiveRound,
-): boolean {
-  if (!currentSnap) return false;
-  const { parentId, childIds } = trackedRound.round.state;
-  const lineupIds = new Set([parentId, ...childIds]);
-  const acknowledgedSet = new Set(currentSnap.session.settings.shortageSpectatorIds ?? []);
-  const { baseBet } = currentSnap.session.settings;
-  return currentSnap.participants.some(
-    (participant) =>
-      !lineupIds.has(participant.id) &&
-      isFixedBetShortageAmount(participant.currentChips, baseBet) &&
-      !acknowledgedSet.has(participant.id),
-  );
-}
-
 interface OnlineRoomSessionState {
   readonly snapshot: RoomSnapshot | null;
   readonly activeRound: ActiveRound | null;
   readonly activeRoundNo: number | undefined;
+  readonly activeChinchiroRates: ChinchiroHandRateSetting | null;
   readonly currentGameType: GameType;
   readonly lastEventText: string;
   readonly error: string | null;
@@ -104,6 +88,7 @@ interface OnlineRoomSessionState {
   nextRound(): Promise<void>;
   continueWithShortageSpectators(): Promise<void>;
   switchGame(gameType: GameType): Promise<void>;
+  updateChinchiroRates(chinchiroRates: ChinchiroHandRateSetting): Promise<void>;
   requestChinchiroRoll(attemptKey: string): Promise<AuthoritativeChinchiroRoll | null>;
   commitChinchiroRoll(attemptKey: string, rollId: string): Promise<boolean>;
   submitBlackjackAction(action: BlackjackAction): boolean;
@@ -550,6 +535,14 @@ export function useOnlineRoomSession(sessionId: string): OnlineRoomSessionState 
             setLastEventText(`+${event.amount} チップ追加`);
             void refresh();
             return;
+          case "CHINCHIRO_SETTINGS_UPDATED":
+            setLastEventText(
+              snapshotRef.current?.session.status === "playing"
+                ? "チンチロ設定が更新されました（次の局から全員に適用）"
+                : "チンチロ設定が更新されました",
+            );
+            void refresh();
+            return;
           case "TURN_BANNER_ACK":
             applyTurnBannerAck(event.turnKey, event.participantId, event.isReply);
             return;
@@ -679,6 +672,7 @@ export function useOnlineRoomSession(sessionId: string): OnlineRoomSessionState 
     nextRound: hostActions.nextRound,
     continueWithShortageSpectators: hostActions.continueWithShortageSpectators,
     switchGame: hostActions.switchGame,
+    updateChinchiroRates: hostActions.updateChinchiroRates,
     requestChinchiroRoll,
     commitChinchiroRoll,
     submitBlackjackAction,

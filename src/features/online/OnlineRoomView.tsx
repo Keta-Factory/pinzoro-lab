@@ -3,12 +3,20 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { InviteQrCard } from "@/components/InviteQrCard";
 import { getActiveRoundParentId } from "@/domain/games/activeRound";
 import { getGameCatalogEntry } from "@/domain/games/catalog.data";
+import {
+  areChinchiroHandRateSettingsEqual,
+  DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+  getMaxHandRateWarningLevel,
+} from "@/domain/games/chinchiro/gameSettings";
+import type { ChinchiroRateWarningLevel } from "@/domain/games/chinchiro/gameSettings.data";
 import { OnlineActiveRoundSection } from "@/features/online/OnlineActiveRoundSection";
 import { OnlineParticipantRoster } from "@/features/online/OnlineParticipantRoster";
 import { IdlePlayingPanel, SelfStatusBanner } from "@/features/online/OnlineRoomPanels";
 import type { OnlineRoundBlock } from "@/features/online/onlineRoomViewState";
 import { useOnlineRoomSession } from "@/features/online/useOnlineRoomSession";
 import { AddChipsModal } from "@/features/session/AddChipsModal";
+import { ChinchiroSettingsEntryButton } from "@/features/session/ChinchiroSettingsEntryButton";
+import { ChinchiroSettingsModal } from "@/features/session/ChinchiroSettingsModal";
 import { confirmFinishSession } from "@/features/session/confirmFinishSession";
 import { GameSwitcherModal } from "@/features/session/GameSwitcherModal";
 
@@ -37,6 +45,9 @@ function RoomTopActions({
   isHost,
   status,
   isMutating,
+  settingsWarningLevel,
+  hasPendingSettingsChange,
+  onOpenSettingsModal,
   onOpenGameModal,
   onOpenAddModal,
   onExit,
@@ -44,12 +55,22 @@ function RoomTopActions({
   readonly isHost: boolean;
   readonly status: "waiting" | "playing" | "finished";
   readonly isMutating: boolean;
+  readonly settingsWarningLevel: ChinchiroRateWarningLevel;
+  readonly hasPendingSettingsChange: boolean;
+  readonly onOpenSettingsModal: () => void;
   readonly onOpenGameModal: () => void;
   readonly onOpenAddModal: () => void;
   readonly onExit: () => void;
 }) {
   return (
     <View style={styles.topActions}>
+      {status !== "finished" && (
+        <ChinchiroSettingsEntryButton
+          warningLevel={settingsWarningLevel}
+          hasPendingChange={hasPendingSettingsChange}
+          onPress={onOpenSettingsModal}
+        />
+      )}
       {isHost && status !== "finished" && (
         <Pressable
           disabled={isMutating}
@@ -75,12 +96,66 @@ function RoomTopActions({
   );
 }
 
+function resolveOnlineSettingsTimingPhase(
+  status: "waiting" | "playing" | "finished",
+  currentGameType: "chinchiro" | "blackjack",
+  hasActiveUnsettledChinchiro: boolean,
+): "before_start" | "in_round" | "between_rounds" | "other_game" {
+  if (status === "waiting") return "before_start";
+  if (currentGameType !== "chinchiro") return "other_game";
+  return hasActiveUnsettledChinchiro ? "in_round" : "between_rounds";
+}
+
+function resolveOnlineSettingsViewState(room: ReturnType<typeof useOnlineRoomSession>) {
+  const snapshot = room.snapshot;
+  if (!snapshot) return null;
+  const { status } = snapshot.session;
+  const savedChinchiroRates =
+    snapshot.session.settings.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING;
+  const hasActiveUnsettledChinchiro =
+    status === "playing" && room.activeRound?.gameType === "chinchiro" && !room.isSettled;
+  const hasPendingSettingsChange =
+    hasActiveUnsettledChinchiro &&
+    room.activeChinchiroRates !== null &&
+    !areChinchiroHandRateSettingsEqual(room.activeChinchiroRates, savedChinchiroRates);
+  const nextApplyRoundNo =
+    status === "waiting" ? 1 : snapshot.roundCount + (hasActiveUnsettledChinchiro ? 2 : 1);
+  const activeRoundSettings =
+    hasActiveUnsettledChinchiro && room.activeChinchiroRates
+      ? { handRates: room.activeChinchiroRates, vitaFrequency: "none" as const }
+      : null;
+  const currentRoundNo = hasActiveUnsettledChinchiro
+    ? (room.activeRoundNo ?? snapshot.roundCount + 1)
+    : null;
+  const parentId = room.activeRound
+    ? getActiveRoundParentId(room.activeRound)
+    : (room.activeLineup?.parentId ?? null);
+  const displayRoundNo = snapshot.roundCount + (room.isSettled ? 0 : 1);
+  return {
+    savedChinchiroRates,
+    hasPendingSettingsChange,
+    settingsWarningLevel: getMaxHandRateWarningLevel(savedChinchiroRates),
+    nextApplyRoundNo,
+    settingsTimingPhase: resolveOnlineSettingsTimingPhase(
+      status,
+      room.currentGameType,
+      hasActiveUnsettledChinchiro,
+    ),
+    activeRoundSettings,
+    currentRoundNo,
+    parentId,
+    displayRoundNo,
+  };
+}
+
 export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [gameModalOpen, setGameModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const room = useOnlineRoomSession(sessionId);
+  const settingsView = resolveOnlineSettingsViewState(room);
 
-  if (!room.snapshot) {
+  if (!room.snapshot || !settingsView) {
     return (
       <View style={styles.centered}>
         <Text style={styles.statusText}>{room.error ?? "ルームを読み込み中..."}</Text>
@@ -100,6 +175,18 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
     currentGame.shortLabel,
   );
   const startDisabled = room.roundBlock !== null || room.isMutating;
+  const {
+    savedChinchiroRates,
+    hasPendingSettingsChange,
+    settingsWarningLevel,
+    nextApplyRoundNo,
+    settingsTimingPhase,
+    activeRoundSettings,
+    currentRoundNo,
+    parentId,
+    displayRoundNo,
+  } = settingsView;
+
   const handleFinishGame = () => {
     confirmFinishSession(() => void room.finishGame());
   };
@@ -110,7 +197,7 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
         <View style={styles.topInfo}>
           <Text style={styles.badge}>
             {currentGame.shortLabel} ・ {room.cycleNo}周目・
-            {snapshot.roundCount + (room.isSettled ? 0 : 1)}局目 ・ {status.toUpperCase()}
+            {displayRoundNo}局目 ・ {status.toUpperCase()}
           </Text>
           {snapshot.session.inviteCode && (
             <Text style={styles.inviteCode}>招待コード：{snapshot.session.inviteCode}</Text>
@@ -120,6 +207,9 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
           isHost={room.isHost}
           status={status}
           isMutating={room.isMutating}
+          settingsWarningLevel={settingsWarningLevel}
+          hasPendingSettingsChange={hasPendingSettingsChange}
+          onOpenSettingsModal={() => setSettingsModalOpen(true)}
           onOpenGameModal={() => setGameModalOpen(true)}
           onOpenAddModal={() => setAddModalOpen(true)}
           onExit={onExit}
@@ -128,6 +218,11 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
 
       <View style={styles.eventBanner}>
         <Text style={styles.eventText}>{room.lastEventText}</Text>
+        {hasPendingSettingsChange && (
+          <Text style={styles.pendingSettingsText}>
+            チンチロ設定の変更あり：次の第{nextApplyRoundNo}局から全員に適用されます
+          </Text>
+        )}
       </View>
 
       {status === "playing" && (
@@ -196,11 +291,7 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
       <OnlineParticipantRoster
         participants={snapshot.participants}
         activePlayerId={room.activePlayerId}
-        parentId={
-          room.activeRound
-            ? getActiveRoundParentId(room.activeRound)
-            : (room.activeLineup?.parentId ?? null)
-        }
+        parentId={parentId}
         activeLineup={room.activeLineup}
         shortageParticipantIds={room.shortageParticipantIds}
         baseBet={snapshot.session.settings.baseBet}
@@ -225,6 +316,22 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
           void room.switchGame(gameType);
         }}
         onClose={() => setGameModalOpen(false)}
+      />
+
+      <ChinchiroSettingsModal
+        visible={settingsModalOpen}
+        savedSettings={{ handRates: savedChinchiroRates, vitaFrequency: "none" }}
+        activeRoundSettings={activeRoundSettings}
+        showVitaControl={false}
+        readOnly={!room.isHost}
+        busy={room.isMutating}
+        timingPhase={settingsTimingPhase}
+        applyFromRoundNo={nextApplyRoundNo}
+        currentRoundNo={currentRoundNo}
+        onSave={(next) => {
+          void room.updateChinchiroRates(next.handRates);
+        }}
+        onClose={() => setSettingsModalOpen(false)}
       />
     </ScrollView>
   );
@@ -259,6 +366,9 @@ const styles = StyleSheet.create({
   },
   topActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    alignItems: "center",
     gap: 6,
   },
   badge: {
@@ -321,6 +431,12 @@ const styles = StyleSheet.create({
   eventText: {
     color: "#FACC15",
     fontSize: 13,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  pendingSettingsText: {
+    color: "#FFE6AE",
+    fontSize: 11,
     fontWeight: "700",
     textAlign: "center",
   },

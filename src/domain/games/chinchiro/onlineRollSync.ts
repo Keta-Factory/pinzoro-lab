@@ -1,5 +1,10 @@
 import type { ActiveRound } from "@/domain/games/activeRound";
 import {
+  areChinchiroHandRateSettingsEqual,
+  type ChinchiroHandRateSetting,
+  DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+} from "@/domain/games/chinchiro/gameSettings";
+import {
   type ChinchiroRollAttemptIdentity,
   getChinchiroTurnPlayerId,
   parseChinchiroRollAttemptKey,
@@ -10,6 +15,7 @@ export interface TrackedActiveRound {
   readonly roundNo: number;
   readonly cycleNo?: number;
   readonly dealVersion?: number;
+  readonly chinchiroRates?: ChinchiroHandRateSetting;
   readonly round: ActiveRound;
 }
 
@@ -24,6 +30,7 @@ export interface SnapshotRoundSyncInput {
   } | null;
   readonly isExplicitlyPaused?: boolean;
   readonly nextCycleNo?: number;
+  readonly nextChinchiroRates?: ChinchiroHandRateSetting;
 }
 
 function matchesExpectedLineup(
@@ -44,6 +51,7 @@ function buildTrackedChinchiroRound(
   return {
     roundNo: next.roundCount + 1,
     ...(next.nextCycleNo !== undefined ? { cycleNo: next.nextCycleNo } : {}),
+    ...(next.nextChinchiroRates !== undefined ? { chinchiroRates: next.nextChinchiroRates } : {}),
     round,
   };
 }
@@ -60,6 +68,17 @@ function resolveCurrentActiveTrackedRound(
     if (expectedDealVersion < prevDealVersion) return prev;
   }
   if (!next.expectedLineup || matchesExpectedLineup(prev.round, next.expectedLineup)) {
+    if (
+      next.gameType === "chinchiro" &&
+      next.expectedLineup &&
+      next.nextChinchiroRates !== undefined &&
+      !areChinchiroHandRateSettingsEqual(
+        prev.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
+        next.nextChinchiroRates,
+      )
+    ) {
+      return { ...prev, chinchiroRates: next.nextChinchiroRates };
+    }
     return prev;
   }
   return next.gameType === "chinchiro"
