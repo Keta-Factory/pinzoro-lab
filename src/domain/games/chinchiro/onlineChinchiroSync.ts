@@ -192,6 +192,7 @@ export function applyOnlineChinchiroStateSync(
       rollIndex: roll.rollIndex,
       dice: [roll.dice[0], roll.dice[1], roll.dice[2]],
     })),
+    chinchiroHistorySource: "state_sync",
   };
 }
 

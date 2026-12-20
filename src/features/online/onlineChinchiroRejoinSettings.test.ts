@@ -331,11 +331,20 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
 
     expect(h.trackedRoundRef.current?.round.state.phase).toBe("SETTLED");
     expect(h.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
-    expect(h.recordOnlineRound).toHaveBeenCalledTimes(1);
-    expect(h.broadcasted.filter((event) => event.type === "ROUND_SETTLED")).toHaveLength(1);
+    expect(h.recordOnlineRound).not.toHaveBeenCalled();
+    expect(h.broadcasted.filter((event) => event.type === "ROUND_SETTLED")).toHaveLength(0);
 
     await h.hostCore.nextRound();
-    expect(h.recordOnlineRound).toHaveBeenCalledTimes(1);
+    expect(h.recordOnlineRound).not.toHaveBeenCalled();
+    expect(h.trackedRoundRef.current?.roundNo).toBe(1);
+
+    h.snapshotRef.current = {
+      ...(h.snapshotRef.current ?? snap),
+      roundCount: 1,
+      lastRound: { roundNo: 1, cycleNo: 1, parentParticipantId: P1 },
+    };
+    await h.hostCore.nextRound();
+    expect(h.recordOnlineRound).not.toHaveBeenCalled();
     expect(h.snapshotRef.current?.session.settings.activeRoundLineup?.chinchiroRates).toEqual(
       ARASHI_100,
     );
@@ -358,7 +367,7 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
     expect(evaluateHand(round2Roll?.dice ?? [1, 2, 3]).kind).toBe("ARASHI");
   });
 
-  it("子手番での再入室同期後も全員タップ必須と現在局の役確率を維持し、精算済み同期の再受信で重複精算しない", async () => {
+  it("子手番での再入室同期後も全員タップ必須と現在局の役確率を維持し、未検証の精算済み同期から自動精算しない", async () => {
     const h = createRejoinHarness({
       snapshot: createSnapshot({ sessionRates: ARASHI_100, lineupRates: PINZORO_100 }),
       selfParticipantId: P2,
@@ -408,11 +417,11 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
 
     expect(h.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
     expect(h.trackedRoundRef.current?.round.state.phase).toBe("SETTLED");
-    expect(h.recordOnlineRound).toHaveBeenCalledTimes(1);
-    expect(h.broadcasted.filter((event) => event.type === "ROUND_SETTLED")).toHaveLength(1);
+    expect(h.recordOnlineRound).not.toHaveBeenCalled();
+    expect(h.broadcasted.filter((event) => event.type === "ROUND_SETTLED")).toHaveLength(0);
   });
 
-  it("デフォルト開始→カスタム変更およびカスタム開始→デフォルト復元でも再入室同期で現在局設定を維持し次局へ切り替える", async () => {
+  it("デフォルト開始→カスタム変更およびカスタム開始→デフォルト復元でも再入室同期で現在局設定を維持しDB精算後に次局へ切り替える", async () => {
     const defaultStartSnap = createSnapshot({
       sessionRates: ARASHI_100,
       lineupRates: undefined,
@@ -460,7 +469,13 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
       true,
     );
     await customHarness.flushSettlements();
+    expect(customHarness.recordOnlineRound).not.toHaveBeenCalled();
 
+    customHarness.snapshotRef.current = {
+      ...(customHarness.snapshotRef.current ?? resetToDefaultSnap),
+      roundCount: 1,
+      lastRound: { roundNo: 1, cycleNo: 1, parentParticipantId: P1 },
+    };
     await customHarness.hostCore.nextRound();
     expect(
       customHarness.snapshotRef.current?.session.settings.activeRoundLineup?.chinchiroRates,
@@ -521,7 +536,6 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
       turnKey: meta.turnKey,
       requiredParticipantIds: meta.requiredParticipantIds,
       selfParticipantId: SPECTATOR,
-      rollsUsed: meta.rollsUsed,
     });
     expect(status.requiredCount).toBe(2);
     expect(status.acknowledgedCount).toBe(2);

@@ -132,6 +132,12 @@ export function buildEventSummary(
   };
 }
 
+export function isChinchiroRoundVerifiedForSettlement(
+  activeRound: TrackedChinchiroRound | null,
+): boolean {
+  return activeRound !== null && activeRound.historySource !== "state_sync";
+}
+
 export function isStillCurrentSettledChinchiroRound(
   live: OnlineChinchiroRoomContext,
   record: OnlineChinchiroSettlementRecord,
@@ -142,6 +148,7 @@ export function isStillCurrentSettledChinchiroRound(
     live.currentGameType === "chinchiro" &&
     live.roundCount < record.roundNo &&
     live.activeRound !== null &&
+    isChinchiroRoundVerifiedForSettlement(live.activeRound) &&
     live.activeRound.roundNo === record.roundNo &&
     live.activeRound.state.phase === "SETTLED" &&
     live.activeRound.state.parentId === record.parentParticipantId

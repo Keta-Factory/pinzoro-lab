@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_CHINCHIRO_ROLLS_PER_TURN } from "@/domain/games/chinchiro/roundState";
 import type { ReplayRound } from "@/domain/session/replay";
 import type { GameType } from "@/domain/session/session";
 import {
@@ -98,7 +99,7 @@ const PlayingCardSchema = z.object({
   rank: CardRankSchema,
 });
 
-const RoomEventSchema = z.discriminatedUnion("type", [
+const BaseRoomEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("SPIN_STARTED"),
     actorParticipantId: z.string().uuid(),
@@ -177,19 +178,68 @@ const RoomEventSchema = z.discriminatedUnion("type", [
     type: z.literal("CHINCHIRO_STATE_SYNC"),
     roundNo: z.number().int().min(1),
     parentId: z.string().uuid(),
-    childIds: z.array(z.string().uuid()).min(1).max(16),
+    childIds: z.array(z.string().uuid()).min(1),
     rolls: z
       .array(
         z.object({
           actorParticipantId: z.string().uuid(),
-          rollIndex: z.number().int().min(0).max(4),
+          rollIndex: z
+            .number()
+            .int()
+            .min(0)
+            .max(MAX_CHINCHIRO_ROLLS_PER_TURN - 1),
           dice: z.tuple([DieValueSchema, DieValueSchema, DieValueSchema]),
         }),
       )
-      .min(1)
-      .max(85),
+      .min(1),
   }),
 ]);
+
+const RoomEventSchema = BaseRoomEventSchema.superRefine((event, ctx) => {
+  if (event.type !== "CHINCHIRO_STATE_SYNC") return;
+  const participantIds = new Set<string>([event.parentId]);
+  for (const [index, childId] of event.childIds.entries()) {
+    if (participantIds.has(childId)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["childIds", index],
+        message: "Duplicate participant ID in lineup",
+      });
+      return;
+    }
+    participantIds.add(childId);
+  }
+  const maxPossibleRolls = participantIds.size * MAX_CHINCHIRO_ROLLS_PER_TURN;
+  if (event.rolls.length > maxPossibleRolls) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["rolls"],
+      message: `Roll history exceeds lineup capacity (${maxPossibleRolls})`,
+    });
+    return;
+  }
+  const seenRollKeys = new Set<string>();
+  for (const [index, roll] of event.rolls.entries()) {
+    if (!participantIds.has(roll.actorParticipantId)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["rolls", index, "actorParticipantId"],
+        message: "Actor participant ID is not in lineup",
+      });
+      return;
+    }
+    const rollKey = `${roll.actorParticipantId}:${roll.rollIndex}`;
+    if (seenRollKeys.has(rollKey)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["rolls", index, "rollIndex"],
+        message: "Duplicate roll attempt in sync history",
+      });
+      return;
+    }
+    seenRollKeys.add(rollKey);
+  }
+});
 
 export interface AppUserRecord {
   readonly id: string;

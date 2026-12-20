@@ -173,6 +173,7 @@ export function useOnlineChinchiroTurnSync({
         turnKey,
         participantId,
         requiredParticipantIds,
+        pendingParticipantLimit: currentSnap?.participants.length,
       });
       updateTurnBannerGate(nextGate);
 
@@ -284,7 +285,6 @@ export function useOnlineChinchiroTurnSync({
     turnKey: activeTurnMeta.turnKey,
     requiredParticipantIds: activeTurnMeta.requiredParticipantIds,
     selfParticipantId,
-    rollsUsed: activeTurnMeta.rollsUsed,
   });
 
   const acknowledgeTurnBanner = useCallback(

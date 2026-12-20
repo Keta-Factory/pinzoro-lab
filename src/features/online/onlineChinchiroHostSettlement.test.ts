@@ -467,7 +467,7 @@ describe("onlineChinchiro host settlement integration", () => {
     expect(harness.settlingStates.at(-1)).toBe(false);
   });
 
-  it("再入室時のapplyStateSyncは滞留中の旧世代精算・遅延rollId確定・重複投球を遮断し同期後収支を一度だけ精算する", async () => {
+  it("再入室時のapplyStateSyncは滞留中の旧世代精算・遅延rollId確定・重複投球を遮断し未検証履歴からの自動精算・再精算を行わない", async () => {
     let releaseBlocker!: () => void;
     let drawCount = 0;
     const harness = createIntegratedHarness({
@@ -540,24 +540,15 @@ describe("onlineChinchiro host settlement integration", () => {
     await harness.flushMutationQueue();
 
     expect(harness.trackedRoundRef.current?.chinchiroRolls).toEqual(syncPayload.rolls);
-    expect(harness.servicePersisted).toEqual([
-      {
-        sessionId: "session-1",
-        gameType: "chinchiro",
-        cycleNo: 1,
-        roundNo: 1,
-        parentParticipantId: P1,
-        chipDeltas: { [P1]: -200, [P2]: 200 },
-      },
-    ]);
+    expect(harness.servicePersisted).toEqual([]);
 
     await harness.hostCore.nextRound();
-    expect(harness.servicePersisted).toHaveLength(1);
+    expect(harness.servicePersisted).toEqual([]);
     expect(harness.hostRepoRecord).not.toHaveBeenCalled();
     expect(harness.settlingStates.at(-1)).toBe(false);
   });
 
-  it("再入室時の途中投球同期後に旧世代rollId確定と重複ROLL_COMPLETEDを拒否し次投の正当なrollIdのみ確定・精算する", async () => {
+  it("再入室時の途中投球同期後に旧世代rollId確定と重複ROLL_COMPLETEDを拒否し次投の正当なrollIdのみ確定するが未検証履歴局は精算しない", async () => {
     let drawCount = 0;
     const harness = createIntegratedHarness({
       initialTracked: {
@@ -602,16 +593,8 @@ describe("onlineChinchiro host settlement integration", () => {
     expect(harness.trackedRoundRef.current?.chinchiroRolls?.map((r) => r.rollIndex)).toEqual([
       0, 1,
     ]);
-    expect(harness.servicePersisted).toEqual([
-      {
-        sessionId: "session-1",
-        gameType: "chinchiro",
-        cycleNo: 1,
-        roundNo: 1,
-        parentParticipantId: P1,
-        chipDeltas: { [P1]: 500, [P2]: -500 },
-      },
-    ]);
+    expect(harness.trackedRoundRef.current?.round.state.phase).toBe("SETTLED");
+    expect(harness.servicePersisted).toEqual([]);
     expect(harness.hostRepoRecord).not.toHaveBeenCalled();
   });
 });

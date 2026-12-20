@@ -137,7 +137,6 @@ describe("onlineChinchiroSync", () => {
       turnKey: activeTurnKey,
       requiredParticipantIds: meta.requiredParticipantIds,
       selfParticipantId: P3,
-      rollsUsed: meta.rollsUsed,
     });
     expect(beforeP3Tap).toEqual({
       turnKey: `1:CHILD_TURNS:${P2}`,
@@ -156,7 +155,6 @@ describe("onlineChinchiroSync", () => {
       turnKey: activeTurnKey,
       requiredParticipantIds: meta.requiredParticipantIds,
       selfParticipantId: P3,
-      rollsUsed: meta.rollsUsed,
     });
     expect(afterP3Tap.isReady).toBe(true);
   });
@@ -540,5 +538,82 @@ describe("onlineChinchiroSync", () => {
         selfParticipantId: P3,
       }),
     ).toBe(false);
+  });
+
+  it("18人(親1・子17)の局編成で履歴同期がmaxRolls上限まで復元され過剰履歴は拒否される", () => {
+    const parentId = "00000000-0000-4000-8000-000000000001";
+    const childIds = Array.from(
+      { length: 17 },
+      (_, index) => `00000000-0000-4000-8000-${String(index + 2).padStart(12, "0")}`,
+    );
+    const makeEighteenRound = (maxRolls: number): TrackedActiveRound => ({
+      roundNo: 1,
+      cycleNo: 1,
+      round: {
+        gameType: "chinchiro",
+        state: createChinchiroRound({
+          parentId,
+          childIds,
+          baseBet: 100,
+          maxRolls,
+        }),
+      },
+    });
+    const buildMaxRollsHistory = (maxRolls: number): VerifiedChinchiroRollRecord[] => {
+      const rolls: VerifiedChinchiroRollRecord[] = [];
+      for (let i = 0; i < maxRolls - 1; i += 1) {
+        rolls.push({ actorParticipantId: parentId, rollIndex: i, dice: [1, 2, 4] });
+      }
+      rolls.push({ actorParticipantId: parentId, rollIndex: maxRolls - 1, dice: [4, 4, 5] });
+      for (const childId of childIds) {
+        for (let i = 0; i < maxRolls - 1; i += 1) {
+          rolls.push({ actorParticipantId: childId, rollIndex: i, dice: [1, 2, 4] });
+        }
+        rolls.push({ actorParticipantId: childId, rollIndex: maxRolls - 1, dice: [2, 2, 3] });
+      }
+      return rolls;
+    };
+
+    const rolls3 = buildMaxRollsHistory(3);
+    expect(rolls3).toHaveLength(54);
+    const synced3 = applyOnlineChinchiroStateSync(makeEighteenRound(3), {
+      roundNo: 1,
+      parentId,
+      childIds,
+      rolls: rolls3,
+    });
+    expect(synced3?.round.gameType).toBe("chinchiro");
+    if (synced3?.round.gameType === "chinchiro") {
+      expect(synced3.round.state.phase).toBe("SETTLED");
+    }
+    expect(
+      applyOnlineChinchiroStateSync(makeEighteenRound(3), {
+        roundNo: 1,
+        parentId,
+        childIds,
+        rolls: [...rolls3, { actorParticipantId: parentId, rollIndex: 0, dice: [1, 2, 4] }],
+      }),
+    ).toBeNull();
+
+    const rolls5 = buildMaxRollsHistory(5);
+    expect(rolls5).toHaveLength(90);
+    const synced5 = applyOnlineChinchiroStateSync(makeEighteenRound(5), {
+      roundNo: 1,
+      parentId,
+      childIds,
+      rolls: rolls5,
+    });
+    expect(synced5?.round.gameType).toBe("chinchiro");
+    if (synced5?.round.gameType === "chinchiro") {
+      expect(synced5.round.state.phase).toBe("SETTLED");
+    }
+    expect(
+      applyOnlineChinchiroStateSync(makeEighteenRound(5), {
+        roundNo: 1,
+        parentId,
+        childIds,
+        rolls: [...rolls5, { actorParticipantId: parentId, rollIndex: 0, dice: [1, 2, 4] }],
+      }),
+    ).toBeNull();
   });
 });

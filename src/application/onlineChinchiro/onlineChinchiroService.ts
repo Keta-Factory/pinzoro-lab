@@ -24,6 +24,7 @@ import {
   buildResolution,
   buildScopedAttemptKey,
   buildSettlementKey,
+  isChinchiroRoundVerifiedForSettlement,
   isStillCurrentSettledChinchiroRound,
   validateBaseTurnContext,
   validateRollRequest,
@@ -114,6 +115,7 @@ export function createOnlineChinchiroService(
     const { activeRound } = context;
     if (
       activeRound?.state.phase !== "SETTLED" ||
+      !isChinchiroRoundVerifiedForSettlement(activeRound) ||
       !context.isHost ||
       context.roundCount >= activeRound.roundNo
     ) {
@@ -383,6 +385,16 @@ export function createOnlineChinchiroService(
     };
   };
 
+  const buildNextTrackedRound = (
+    current: TrackedChinchiroRound,
+    nextState: OnlineChinchiroRollResolution["nextRoundState"],
+  ): TrackedChinchiroRound => ({
+    roundNo: current.roundNo,
+    ...(current.cycleNo !== undefined ? { cycleNo: current.cycleNo } : {}),
+    ...(current.historySource !== undefined ? { historySource: current.historySource } : {}),
+    state: nextState,
+  });
+
   const commitRoll = async (
     input: CommitOnlineChinchiroRollRequest,
   ): Promise<CommitOnlineChinchiroRollResult> => {
@@ -415,13 +427,7 @@ export function createOnlineChinchiroService(
       candidate.dice,
       verified.state,
     );
-    const nextRound: TrackedChinchiroRound = {
-      roundNo: candidate.activeRound.roundNo,
-      ...(candidate.activeRound.cycleNo !== undefined
-        ? { cycleNo: candidate.activeRound.cycleNo }
-        : {}),
-      state: resolution.nextRoundState,
-    };
+    const nextRound = buildNextTrackedRound(candidate.activeRound, resolution.nextRoundState);
     statePort.applyRoundState(nextRound, buildEventSummary(context, resolution));
     dispatchRollCompleted(resolution);
 
@@ -483,22 +489,19 @@ export function createOnlineChinchiroService(
     }
     recordCommittedAttempt(buildScopedAttemptKey(context.sessionId, resolution.attemptKey));
 
-    const nextRound: TrackedChinchiroRound = {
-      roundNo: context.activeRound.roundNo,
-      ...(context.activeRound.cycleNo !== undefined
-        ? { cycleNo: context.activeRound.cycleNo }
-        : {}),
-      state: resolution.nextRoundState,
-    };
+    const nextRound = buildNextTrackedRound(context.activeRound, resolution.nextRoundState);
     statePort.applyRoundState(nextRound, buildEventSummary(context, resolution));
     const settlementTriggered = settleCurrentRound();
     return { accepted: true, resolution, settlementTriggered };
   };
 
-  const buildActiveRoundSettlementRecord = (
+  const resolveActiveRoundSettlementAction = (
     context: OnlineChinchiroRoomContext,
     targetRoundNo: number,
-  ): OnlineChinchiroSettlementRecord | null => {
+  ):
+    | { readonly kind: "none" }
+    | { readonly kind: "unverified" }
+    | { readonly kind: "persist"; readonly record: OnlineChinchiroSettlementRecord } => {
     const active = context.activeRound;
     if (
       active === null ||
@@ -506,15 +509,21 @@ export function createOnlineChinchiroService(
       active.state.phase !== "SETTLED" ||
       context.roundCount >= targetRoundNo
     ) {
-      return null;
+      return { kind: "none" };
+    }
+    if (!isChinchiroRoundVerifiedForSettlement(active)) {
+      return { kind: "unverified" };
     }
     return {
-      sessionId: context.sessionId,
-      gameType: "chinchiro",
-      cycleNo: active.cycleNo ?? context.resolvedCycleNo,
-      roundNo: active.roundNo,
-      parentParticipantId: active.state.parentId,
-      chipDeltas: active.state.chipDeltas,
+      kind: "persist",
+      record: {
+        sessionId: context.sessionId,
+        gameType: "chinchiro",
+        cycleNo: active.cycleNo ?? context.resolvedCycleNo,
+        roundNo: active.roundNo,
+        parentParticipantId: active.state.parentId,
+        chipDeltas: active.state.chipDeltas,
+      },
     };
   };
 
@@ -530,6 +539,23 @@ export function createOnlineChinchiroService(
       return { persisted: false, reason: "SESSION_MISMATCH" };
     }
     return null;
+  };
+
+  const persistActiveRoundIfNeeded = async (
+    targetRoundNo: number,
+  ): Promise<EnsureOnlineChinchiroSettlementResult> => {
+    const action = resolveActiveRoundSettlementAction(statePort.readState(), targetRoundNo);
+    if (action.kind === "unverified") {
+      return {
+        persisted: false,
+        reason: "UNVERIFIED_HISTORY",
+        message: "未検証の同期履歴を含む局は自動精算できません",
+      };
+    }
+    if (action.kind === "persist") {
+      await persistAndBroadcastRecord(action.record);
+    }
+    return { persisted: true };
   };
 
   const ensureSettlementPersisted = async (
@@ -552,13 +578,7 @@ export function createOnlineChinchiroService(
       }
 
       if (!pending || pending.roundNo !== input.targetRoundNo) {
-        const unpersistedRecord = buildActiveRoundSettlementRecord(
-          statePort.readState(),
-          input.targetRoundNo,
-        );
-        if (unpersistedRecord !== null) {
-          await persistAndBroadcastRecord(unpersistedRecord);
-        }
+        return await persistActiveRoundIfNeeded(input.targetRoundNo);
       }
       return { persisted: true };
     } catch (err: unknown) {

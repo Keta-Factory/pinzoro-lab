@@ -8,6 +8,7 @@ import {
   DEFAULT_PRESENTATION_FREQUENCY,
   PRESENTATION_FREQUENCY_VALUES,
 } from "@/domain/games/chinchiro/presentationFrequency.data";
+import { MAX_CHINCHIRO_ROLLS_PER_TURN } from "@/domain/games/chinchiro/roundState";
 
 const ChinchiroCustomHandRatesSchema = z
   .object({
@@ -60,7 +61,7 @@ const SessionSettingsSchema = z.object({
   gameType: z.enum(["chinchiro", "blackjack"]).default("chinchiro"),
   initialChips: z.number().int().positive().default(1000),
   baseBet: z.number().int().positive().default(100),
-  maxRolls: z.number().int().min(1).max(5).default(3),
+  maxRolls: z.number().int().min(1).max(MAX_CHINCHIRO_ROLLS_PER_TURN).default(3),
   allowVita: z.boolean().default(false),
   vitaTriggerRate: z.number().min(0).max(1).default(0.15),
   vitaFrequency: VitaFrequencyPresetSchema.optional().catch(undefined),

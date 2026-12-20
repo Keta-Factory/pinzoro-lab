@@ -1,5 +1,8 @@
 import { getActiveRoundParentId, isActiveRoundSettled } from "@/domain/games/activeRound";
-import type { TrackedActiveRound } from "@/domain/games/chinchiro/onlineRollSync";
+import {
+  hasUnverifiedChinchiroSyncHistory,
+  type TrackedActiveRound,
+} from "@/domain/games/chinchiro/onlineRollSync";
 import { resolveOnlinePlanCycleNo } from "@/domain/session/onlineRoundSync";
 import {
   isStillCurrentSettledRound,
@@ -41,6 +44,7 @@ export interface OnlineHostSettlementDeps {
 }
 
 const FALLBACK_SETTLEMENT_ERROR = "未完了の精算を確定できませんでした。再試行してください";
+const UNVERIFIED_HISTORY_SETTLEMENT_ERROR = "未検証の同期履歴を含む局は自動精算できません";
 
 function isPersistedSettlementSnapshot(
   snap: RoomSnapshot | null,
@@ -191,6 +195,11 @@ export function createOnlineHostSettlementCoordinator(deps: OnlineHostSettlement
     currentTracked: TrackedActiveRound,
     snap: RoomSnapshot,
   ): Promise<RoomSnapshot | null> => {
+    if (hasUnverifiedChinchiroSyncHistory(currentTracked)) {
+      deps.setError(UNVERIFIED_HISTORY_SETTLEMENT_ERROR);
+      reportedChinchiroError = true;
+      return null;
+    }
     if (currentTracked.round.gameType === "chinchiro" && deps.ensureChinchiroSettlementPersisted) {
       const verified = await verifyChinchiroSettlementSynced({
         targetRoundNo: currentTracked.roundNo,
@@ -262,6 +271,9 @@ export function createOnlineHostSettlementCoordinator(deps: OnlineHostSettlement
       currentSnap.roundCount >= settledTracked.roundNo
     ) {
       return;
+    }
+    if (hasUnverifiedChinchiroSyncHistory(settledTracked)) {
+      throw new Error(UNVERIFIED_HISTORY_SETTLEMENT_ERROR);
     }
     if (settledTracked.round.gameType === "chinchiro" && deps.ensureChinchiroSettlementPersisted) {
       const verified = await verifyChinchiroSettlementSynced({

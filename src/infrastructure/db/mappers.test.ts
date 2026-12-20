@@ -572,4 +572,86 @@ describe("DB boundary mappers", () => {
       }),
     ).toThrow();
   });
+
+  it("CHINCHIRO_STATE_SYNC は18人(親1・子17)を含む許可ラインアップと人数×maxRolls上限に整合し過剰履歴や重複IDを拒否する", () => {
+    const makeUuid = (index: number) =>
+      `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    const parentId = makeUuid(1);
+    const seventeenChildren = Array.from({ length: 17 }, (_, i) => makeUuid(i + 2));
+    const nineteenChildren = Array.from({ length: 19 }, (_, i) => makeUuid(i + 2));
+    const eighteenActors = [parentId, ...seventeenChildren];
+    const buildRolls = (actors: readonly string[], count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        actorParticipantId: actors[Math.floor(index / 5)] ?? parentId,
+        rollIndex: index % 5,
+        dice: [1, 2, 4] as const,
+      }));
+    const syncEvent = (
+      pId: string,
+      cIds: readonly string[],
+      rolls: readonly {
+        readonly actorParticipantId: string;
+        readonly rollIndex: number;
+        readonly dice: readonly [number, number, number];
+      }[],
+    ) => ({ type: "CHINCHIRO_STATE_SYNC", roundNo: 1, parentId: pId, childIds: cIds, rolls });
+
+    expect(
+      parseRoomEvent(
+        syncEvent(parentId, seventeenChildren, [
+          { actorParticipantId: parentId, rollIndex: 0, dice: [1, 2, 4] },
+        ]),
+      ),
+    ).toMatchObject({ type: "CHINCHIRO_STATE_SYNC", parentId, childIds: seventeenChildren });
+    expect(
+      parseRoomEvent(syncEvent(parentId, seventeenChildren, buildRolls(eighteenActors, 90))).type,
+    ).toBe("CHINCHIRO_STATE_SYNC");
+    expect(
+      parseRoomEvent(
+        syncEvent(parentId, nineteenChildren, [
+          { actorParticipantId: parentId, rollIndex: 0, dice: [1, 2, 4] },
+        ]),
+      ).type,
+    ).toBe("CHINCHIRO_STATE_SYNC");
+    expect(parseRoomEvent(syncEvent(UUID_1, [UUID_2], buildRolls([UUID_1, UUID_2], 10))).type).toBe(
+      "CHINCHIRO_STATE_SYNC",
+    );
+
+    const invalidCases = [
+      syncEvent(
+        UUID_1,
+        [UUID_2],
+        [
+          ...buildRolls([UUID_1, UUID_2], 10),
+          { actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 4] },
+        ],
+      ),
+      syncEvent(parentId, seventeenChildren, [
+        ...buildRolls(eighteenActors, 90),
+        { actorParticipantId: parentId, rollIndex: 0, dice: [1, 2, 4] },
+      ]),
+      syncEvent(
+        UUID_1,
+        [UUID_2],
+        [
+          { actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 4] },
+          { actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 4] },
+        ],
+      ),
+      syncEvent(
+        UUID_1,
+        [UUID_1, UUID_2],
+        [{ actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 4] }],
+      ),
+      syncEvent(
+        UUID_1,
+        [UUID_2, UUID_2],
+        [{ actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 4] }],
+      ),
+      syncEvent(UUID_1, [UUID_2], [{ actorParticipantId: UUID_3, rollIndex: 0, dice: [1, 2, 4] }]),
+    ];
+    for (const invalid of invalidCases) {
+      expect(() => parseRoomEvent(invalid)).toThrow();
+    }
+  });
 });

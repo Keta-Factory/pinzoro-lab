@@ -7,6 +7,8 @@ import {
 
 type ChinchiroRoundPhase = "PARENT_TURN" | "CHILD_TURNS" | "SETTLED";
 
+export const MAX_CHINCHIRO_ROLLS_PER_TURN = 5;
+
 export interface ChinchiroRoundState {
   readonly parentId: string;
   readonly childIds: readonly string[];

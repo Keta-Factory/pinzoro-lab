@@ -279,6 +279,17 @@ describe("onlineChinchiroRoomAdapter", () => {
     expect(resumed.bridge.applyStateSync(payload)).toBe(true);
     expect(await resumed.bridge.requestMyRoll(key)).toBeNull();
     const secondKey = `1:${P1}:1`;
+    expect(await resumed.bridge.requestMyRoll(secondKey)).toBeNull();
+    for (const participantId of [P1, P2]) {
+      resumed.turnBannerGateRef.current = recordOnlineTurnBannerAck(
+        resumed.turnBannerGateRef.current,
+        {
+          turnKey: `1:PARENT_TURN:${P1}`,
+          participantId,
+          requiredParticipantIds: [P1, P2],
+        },
+      );
+    }
     const secondRoll = await resumed.bridge.requestMyRoll(secondKey);
     expect(secondRoll?.dice).toEqual([4, 5, 6]);
     expect(resumed.bridge.applyStateSync(payload)).toBe(false);
@@ -289,7 +300,7 @@ describe("onlineChinchiroRoomAdapter", () => {
     expect(resumed.trackedRoundRef.current?.round.state.phase).toBe("CHILD_TURNS");
   });
 
-  it("先行した子の出目で同期要求し、親の投数を復元して子の全員確認まで待つ", async () => {
+  it("先行した子の出目で同期要求し、親の投数を復元して子の全員確認まで待ち未検証同期局では自動精算しない", async () => {
     const h = createBridgeHarness({ selfParticipantId: P2, rollDice: () => [1, 1, 1] });
     const child = { actorParticipantId: P2, roundNo: 1, rollIndex: 0, dice: [1, 1, 1] as const };
     const peer = createBridgeHarness();
@@ -322,11 +333,12 @@ describe("onlineChinchiroRoomAdapter", () => {
     expect(childRoll?.dice).toEqual([1, 1, 1]);
     expect(await h.bridge.commitMyRoll(key, childRoll?.rollId ?? "")).toBe(true);
     await h.flushSettlements();
-    expect(h.recordOnlineRound).toHaveBeenCalledTimes(1);
+    expect(h.trackedRoundRef.current?.round.state.phase).toBe("SETTLED");
+    expect(h.recordOnlineRound).not.toHaveBeenCalled();
     expect(h.trackedRoundRef.current?.chinchiroRolls).toHaveLength(2);
   });
 
-  it("精算済みの同期で保留した抽選を破棄し、重複同期と遅延確定でも精算は一度だけ", async () => {
+  it("精算済みの同期で保留した抽選を破棄し、重複同期・遅延確定・未検証履歴からのホスト精算をすべて遮断する", async () => {
     const h = createBridgeHarness({ rollDice: () => [1, 4, 6] });
     const key = `1:${P1}:0`;
     const pendingRoll = await h.bridge.requestMyRoll(key);
@@ -342,8 +354,8 @@ describe("onlineChinchiroRoomAdapter", () => {
     expect(await h.bridge.commitMyRoll(key, pendingRoll?.rollId ?? "")).toBe(false);
     await h.flushSettlements();
     expect(h.trackedRoundRef.current?.chinchiroRolls).toEqual(payload.rolls);
-    expect(h.broadcasted.map((e) => e.type)).toEqual(["ROUND_SETTLED"]);
-    expect(h.recordOnlineRound).toHaveBeenCalledTimes(1);
+    expect(h.broadcasted).toEqual([]);
+    expect(h.recordOnlineRound).not.toHaveBeenCalled();
   });
 
   it("切断中に次局へ進んだら再取得した親子で同期し、旧局の出目を反映しない", async () => {
