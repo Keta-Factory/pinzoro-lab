@@ -158,6 +158,11 @@ describe("parseSessionSettings", () => {
     expect(safeParseSessionSettings({ pendingSettlement: { ...pending, roundNo: 0 } })).toEqual(
       parseSessionSettings({}),
     );
+    expect(
+      safeParseSessionSettings({
+        pendingSettlement: { ...pending, targetBaseChips: { p1: 12.5 } },
+      }),
+    ).toEqual(parseSessionSettings({}));
   });
 
   it("shortageSpectatorIdsの正常値・省略・不正値を検証する", () => {
