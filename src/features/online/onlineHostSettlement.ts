@@ -1,3 +1,4 @@
+import type { EnsureOnlineChinchiroSettlementRequest } from "@/application/onlineChinchiro/onlineChinchiroContract";
 import { getActiveRoundParentId, isActiveRoundSettled } from "@/domain/games/activeRound";
 import {
   hasUnverifiedChinchiroSyncHistory,
@@ -15,16 +16,10 @@ import type {
 } from "@/infrastructure/db/sessionRepository";
 import type { RoomChannel } from "@/infrastructure/realtime/roomChannel";
 
-export interface ChinchiroHostSettlementInput {
-  readonly targetRoundNo: number;
-  readonly pendingSettlement?: {
-    readonly sessionId: string;
-    readonly roundNo: number;
-    readonly cycleNo: number;
-    readonly parentParticipantId: string;
-    readonly chipDeltas: Readonly<Record<string, number>>;
-  } | null;
-}
+export type ChinchiroHostSettlementInput = Omit<
+  EnsureOnlineChinchiroSettlementRequest,
+  "sessionId"
+>;
 
 export type ChinchiroHostSettlementAuthority = (
   input: ChinchiroHostSettlementInput,
@@ -46,10 +41,14 @@ export interface OnlineHostSettlementDeps {
 const FALLBACK_SETTLEMENT_ERROR = "未完了の精算を確定できませんでした。再試行してください";
 const UNVERIFIED_HISTORY_SETTLEMENT_ERROR = "未検証の同期履歴を含む局は自動精算できません";
 
-function isPersistedSettlementSnapshot(
-  snap: RoomSnapshot | null,
-  roundNo: number,
-): snap is RoomSnapshot {
+export function isPersistedSettlementSnapshot<
+  TSnap extends {
+    readonly roundCount: number;
+    readonly session: {
+      readonly settings: Pick<RoomSnapshot["session"]["settings"], "pendingSettlement">;
+    };
+  },
+>(snap: TSnap | null, roundNo: number): snap is TSnap {
   return (
     snap !== null && snap.roundCount >= roundNo && snap.session.settings.pendingSettlement == null
   );
