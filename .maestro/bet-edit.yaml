@@ -1,0 +1,90 @@
+appId: com.ku74n1.pinzorolab
+---
+- runFlow: open-local-table.yaml
+- extendedWaitUntil:
+    visible: "PLAYER 2 のBET"
+    timeout: 15000
+- scrollUntilVisible:
+    element: "500を投げる"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "500を投げる"
+- scrollUntilVisible:
+    element: "500 で BET確定"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "500 で BET確定"
+- scrollUntilVisible:
+    element: ".*親：PLAYER 1.*"
+    direction: UP
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "PLAYER 3 のBET"
+    timeout: 15000
+- assertVisible: "子 2/2"
+- assertVisible: "確定済みの子をタップするとBET額を訂正できます"
+- takeScreenshot: 05-bet-confirmed-before-edit
+- tapOn: "PLAYER 2の確定済みBET 500 を訂正"
+- extendedWaitUntil:
+    visible: "確定済みBETを訂正"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: 06-bet-edit-modal-open
+- tapOn: "訂正後のBET額を入力"
+- eraseText: 10
+- inputText: "1500"
+- tapOn:
+    text: "^(Done|完了)$"
+    enabled: true
+    optional: true
+- extendedWaitUntil:
+    notVisible: "^(Done|完了)$"
+    timeout: 5000
+- waitForAnimationToEnd
+- assertVisible: "所持チップ（1,000）以下で入力してください"
+- tapOn:
+    text: "^200$"
+    enabled: true
+- tapOn:
+    text: "確定済みBETを訂正保存"
+    enabled: true
+- extendedWaitUntil:
+    notVisible: "確定済みBETを訂正"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "PLAYER 2の確定済みBET 200 を訂正"
+- assertVisible: "PLAYER 3 のBET"
+- assertVisible: "子 2/2"
+- takeScreenshot: 07-bet-edited-turn-preserved
+- scrollUntilVisible:
+    element: "残りをデフォルトBET（100）で即開始"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "残りをデフォルトBET（100）で即開始"
+- extendedWaitUntil:
+    visible:
+      text: "NEXT PLAYER (親|子) .+。.*TAP TO (START|CONFIRM)"
+      enabled: true
+    timeout: 15000
+- tapOn:
+    text: "NEXT PLAYER (親|子) .+。.*TAP TO (START|CONFIRM)"
+    enabled: true
+    point: "50%,50%"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    notVisible: "NEXT PLAYER (親|子) .+。.*TAP TO (START|CONFIRM)"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "参加メンバーの持ちチップ"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: "^CHIPS$"
+      index: 2
+    direction: DOWN
+    timeout: 15000
+- assertVisible: "BET 200"
+- assertVisible: "BET 100"
+- takeScreenshot: 08-round-started-with-edited-bet
+- assertNotVisible: "表示エラーが発生しました"

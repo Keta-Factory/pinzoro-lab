@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { BetTableStage } from "@/components/casino/BetTableStage";
 import { CASINO_THEME } from "@/components/casino/theme.data";
@@ -23,6 +23,8 @@ import { BlackjackTableView } from "@/features/games/blackjack/BlackjackTableVie
 import { formatHandLabel, getHandAccentColor } from "@/features/games/chinchiro/handLabel";
 import { PresentationFrequencySelector } from "@/features/games/chinchiro/PresentationFrequencySelector";
 import { SlotMachineRenderer } from "@/features/games/chinchiro/renderers/slot/SlotMachineRenderer";
+import { BetPhaseProgressBar } from "@/features/session/BetPhaseProgressBar";
+import { EditConfirmedBetModal } from "@/features/session/EditConfirmedBetModal";
 import { LocalMemberRosterCard } from "@/features/session/LocalMemberRosterCard";
 import { LocalPauseCard } from "@/features/session/LocalPauseCard";
 import type { LocalBetPhase, LocalRoundBlock } from "@/features/session/localSessionReducer";
@@ -173,46 +175,44 @@ function TurnStatusCard({
   );
 }
 
-function formatBetProgressStatus(confirmedBet: number | undefined, isCurrent: boolean): string {
-  if (confirmedBet !== undefined) {
-    return `BET ${confirmedBet.toLocaleString("en-US")}`;
-  }
-  return isCurrent ? "選択中" : "待機";
-}
-
-function BetPhaseProgressBar({
-  betPhase,
-  participants,
-}: {
-  readonly betPhase: LocalBetPhase;
+function resolveEditableBetTarget(input: {
+  readonly betPhase: LocalBetPhase | null;
   readonly participants: readonly SessionParticipant[];
-}) {
-  const nameById = new Map(
-    participants.map((participant) => [participant.id, participant.displayName]),
-  );
-  return (
-    <View style={styles.betProgressRow}>
-      {betPhase.childIds.map((childId, index) => {
-        const confirmedBet = betPhase.bets[childId];
-        const isCurrent = index === betPhase.activeChildIndex;
-        return (
-          <View
-            key={childId}
-            style={[
-              styles.betProgressPill,
-              isCurrent && styles.betProgressPillActive,
-              confirmedBet !== undefined && styles.betProgressPillDone,
-            ]}
-          >
-            <Text style={styles.betProgressName}>{nameById.get(childId) ?? "-"}</Text>
-            <Text style={styles.betProgressValue}>
-              {formatBetProgressStatus(confirmedBet, isCurrent)}
-            </Text>
-          </View>
-        );
-      })}
-    </View>
-  );
+  readonly roundCount: number;
+  readonly editingTarget: { readonly childId: string; readonly roundIndex: number } | null;
+}): {
+  readonly childId: string;
+  readonly roundIndex: number;
+  readonly childName: string;
+  readonly currentBet: number;
+  readonly currentChips: number;
+} | null {
+  const { betPhase, participants, roundCount, editingTarget } = input;
+  if (!betPhase || !editingTarget || editingTarget.roundIndex !== roundCount) {
+    return null;
+  }
+  const childIndex = betPhase.childIds.indexOf(editingTarget.childId);
+  if (childIndex < 0 || childIndex >= betPhase.activeChildIndex) {
+    return null;
+  }
+  if (!Object.hasOwn(betPhase.bets, editingTarget.childId)) {
+    return null;
+  }
+  const currentBet = betPhase.bets[editingTarget.childId];
+  if (currentBet === undefined) {
+    return null;
+  }
+  const participant = participants.find((item) => item.id === editingTarget.childId);
+  if (!participant) {
+    return null;
+  }
+  return {
+    childId: participant.id,
+    roundIndex: editingTarget.roundIndex,
+    childName: participant.displayName,
+    currentBet,
+    currentChips: participant.currentChips,
+  };
 }
 
 function resolveQuickStartShortage(
@@ -271,6 +271,88 @@ function resolveLocalChinchiroStageMeta(
   return { ...slotMeta, rollAttemptKey, turnBanner };
 }
 
+function BetPhaseStageSection({
+  betPhase,
+  participants,
+  activePlayer,
+  activeBetChildId,
+  roundCount,
+  baseBet,
+  onConfirmBet,
+  onUpdateConfirmedBet,
+  onSkipBet,
+}: {
+  readonly betPhase: LocalBetPhase;
+  readonly participants: readonly SessionParticipant[];
+  readonly activePlayer: SessionParticipant | undefined;
+  readonly activeBetChildId: string | null;
+  readonly roundCount: number;
+  readonly baseBet: number;
+  readonly onConfirmBet: (childId: string, roundIndex: number, amount: number) => void;
+  readonly onUpdateConfirmedBet: (childId: string, roundIndex: number, amount: number) => void;
+  readonly onSkipBet: () => void;
+}) {
+  const [editingTarget, setEditingTarget] = useState<{
+    readonly childId: string;
+    readonly roundIndex: number;
+  } | null>(null);
+  const resolvedEditTarget = resolveEditableBetTarget({
+    betPhase,
+    participants,
+    roundCount,
+    editingTarget,
+  });
+  if (editingTarget !== null && resolvedEditTarget === null) {
+    setEditingTarget(null);
+  }
+
+  const currentChildId = activeBetChildId ?? betPhase.childIds[betPhase.activeChildIndex] ?? null;
+  const hasConfirmedBets = Object.keys(betPhase.bets).length > 0;
+  const quickStartPrefix = hasConfirmedBets ? "残りをデフォルトBET" : "全員デフォルトBET";
+  const quickStartShortage = resolveQuickStartShortage(participants, betPhase, baseBet);
+  const editModalTargetKey = resolvedEditTarget
+    ? `${resolvedEditTarget.childId}:${resolvedEditTarget.roundIndex}:${resolvedEditTarget.currentBet}`
+    : null;
+
+  return (
+    <View style={styles.betSection}>
+      <BetPhaseProgressBar
+        betPhase={betPhase}
+        participants={participants}
+        onSelectConfirmedChild={(childId) => setEditingTarget({ childId, roundIndex: roundCount })}
+      />
+      <BetTableStage
+        turnKey={`${roundCount}-${betPhase.activeChildIndex}-${currentChildId ?? "bet"}`}
+        initialAmount={baseBet}
+        playerBadge={`子 ${betPhase.activeChildIndex + 1}/${betPhase.childIds.length}`}
+        playerName={activePlayer?.displayName ?? "子プレイヤー"}
+        playerChips={activePlayer?.currentChips}
+        confirmGuardMs={betPhase.activeChildIndex > 0 ? 400 : 0}
+        onConfirmBet={
+          currentChildId ? (amount) => onConfirmBet(currentChildId, roundCount, amount) : undefined
+        }
+        quickStartLabel={`${quickStartPrefix}（${baseBet.toLocaleString("en-US")}）で即開始`}
+        quickStartDisabled={quickStartShortage.disabled}
+        quickStartHint={quickStartShortage.hint}
+        onQuickStart={onSkipBet}
+      />
+      <EditConfirmedBetModal
+        visible={resolvedEditTarget !== null}
+        targetKey={editModalTargetKey}
+        childName={resolvedEditTarget?.childName ?? ""}
+        currentBet={resolvedEditTarget?.currentBet ?? baseBet}
+        currentChips={resolvedEditTarget?.currentChips ?? 0}
+        onSave={(amount) => {
+          if (!resolvedEditTarget) return;
+          onUpdateConfirmedBet(resolvedEditTarget.childId, resolvedEditTarget.roundIndex, amount);
+          setEditingTarget(null);
+        }}
+        onClose={() => setEditingTarget(null)}
+      />
+    </View>
+  );
+}
+
 export function ActiveGameStageSection({
   gameType,
   betPhase,
@@ -292,6 +374,7 @@ export function ActiveGameStageSection({
   pendingRejoinChoiceCount,
   e2eSpinRng,
   onConfirmBet,
+  onUpdateConfirmedBet,
   onSkipBet,
   onApplyRoll,
   onApplyBlackjackAction,
@@ -322,6 +405,7 @@ export function ActiveGameStageSection({
   readonly pendingRejoinChoiceCount: number;
   readonly e2eSpinRng?: Rng;
   readonly onConfirmBet: (childId: string, roundIndex: number, amount: number) => void;
+  readonly onUpdateConfirmedBet: (childId: string, roundIndex: number, amount: number) => void;
   readonly onSkipBet: () => void;
   readonly onApplyRoll: (dice: DiceRoll) => void;
   readonly onApplyBlackjackAction: (action: BlackjackAction) => void;
@@ -333,31 +417,18 @@ export function ActiveGameStageSection({
   readonly onFinishSession: () => void;
 }) {
   if (betPhase) {
-    const currentChildId = activeBetChildId ?? betPhase.childIds[betPhase.activeChildIndex] ?? null;
-    const hasConfirmedBets = Object.keys(betPhase.bets).length > 0;
-    const quickStartPrefix = hasConfirmedBets ? "残りをデフォルトBET" : "全員デフォルトBET";
-    const quickStartShortage = resolveQuickStartShortage(participants, betPhase, baseBet);
     return (
-      <View style={styles.betSection}>
-        <BetPhaseProgressBar betPhase={betPhase} participants={participants} />
-        <BetTableStage
-          turnKey={`${roundCount}-${betPhase.activeChildIndex}-${currentChildId ?? "bet"}`}
-          initialAmount={baseBet}
-          playerBadge={`子 ${betPhase.activeChildIndex + 1}/${betPhase.childIds.length}`}
-          playerName={activePlayer?.displayName ?? "子プレイヤー"}
-          playerChips={activePlayer?.currentChips}
-          confirmGuardMs={betPhase.activeChildIndex > 0 ? 400 : 0}
-          onConfirmBet={
-            currentChildId
-              ? (amount) => onConfirmBet(currentChildId, roundCount, amount)
-              : undefined
-          }
-          quickStartLabel={`${quickStartPrefix}（${baseBet.toLocaleString("en-US")}）で即開始`}
-          quickStartDisabled={quickStartShortage.disabled}
-          quickStartHint={quickStartShortage.hint}
-          onQuickStart={onSkipBet}
-        />
-      </View>
+      <BetPhaseStageSection
+        betPhase={betPhase}
+        participants={participants}
+        activePlayer={activePlayer}
+        activeBetChildId={activeBetChildId}
+        roundCount={roundCount}
+        baseBet={baseBet}
+        onConfirmBet={onConfirmBet}
+        onUpdateConfirmedBet={onUpdateConfirmedBet}
+        onSkipBet={onSkipBet}
+      />
     );
   }
   if (!activeRound) {
@@ -479,36 +550,6 @@ export function MemberRosterSection({
 
 const styles = StyleSheet.create({
   betSection: { gap: 10 },
-  betProgressRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  betProgressPill: {
-    flexGrow: 1,
-    minWidth: 96,
-    backgroundColor: CASINO_THEME.cardBg,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: CASINO_THEME.subtleBorder,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 6,
-  },
-  betProgressPillActive: {
-    borderColor: CASINO_THEME.goldPrimary,
-    backgroundColor: CASINO_THEME.wineSurface,
-  },
-  betProgressPillDone: {
-    borderColor: "rgba(75, 255, 202, 0.45)",
-    backgroundColor: "#14241E",
-  },
-  betProgressName: { color: CASINO_THEME.ivoryText, fontSize: 12, fontWeight: "700" },
-  betProgressValue: {
-    color: CASINO_THEME.goldPrimary,
-    fontSize: 11,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
   turnCard: {
     backgroundColor: CASINO_THEME.cardBg,
     borderRadius: 16,

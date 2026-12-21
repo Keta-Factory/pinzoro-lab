@@ -661,4 +661,37 @@ describe("localSessionReducer spectator participation and rebuy", () => {
     expect(state.activeRound).toBe(roundBefore);
     expect(state.session).toBe(sessionBefore);
   });
+
+  it("確定済み子のBET訂正は手番・他子・残高を保ったまま精算へ反映し、誤操作とフェーズ外は無視する", () => {
+    const edit = (s: LocalSessionStoreState, childId: string, roundIndex: number, amount: number) =>
+      localSessionReducer(s, { type: "UPDATE_CONFIRMED_CHILD_BET", childId, roundIndex, amount });
+    expect(edit(INITIAL_LOCAL_SESSION_STATE, "local-2", 0, 200)).toBe(INITIAL_LOCAL_SESSION_STATE);
+    const s1 = confirmBetsInOrder(startChinchiro(["A", "B", "C", "D"]), 0, [["local-2", 500]]);
+    for (const id of ["local-3", "local-4", "local-1", "local-9"]) {
+      expect(edit(s1, id, 0, 200)).toBe(s1);
+    }
+    for (const amt of [500, 0, -100, 1.5, Number.NaN, 1001, MAX_CUSTOM_BET_AMOUNT + 1]) {
+      expect(edit(s1, "local-2", 0, amt)).toBe(s1);
+    }
+    expect(edit(s1, "local-2", 1, 200)).toBe(s1);
+    const fin = localSessionReducer(s1, { type: "FINISH_SESSION" });
+    expect(edit(fin, "local-2", 0, 200)).toBe(fin);
+    const s2 = confirmBetsInOrder(s1, 0, [["local-3", 300]]);
+    const edited = edit(s2, "local-2", 0, 200);
+    expect(edited.betPhase).toEqual({ ...s2.betPhase, bets: { "local-2": 200, "local-3": 300 } });
+    expect(edited.session).toBe(s2.session);
+    expect(edited.activeRound).toBeNull();
+    const playing = confirmBetsInOrder(edited, 0, [["local-4", 100]]);
+    expect(edit(playing, "local-2", 0, 150)).toBe(playing);
+    const settled = localSessionReducer(playing, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    expect(settled.session?.participants.map((p) => p.currentChips)).toEqual([4000, 0, -500, 500]);
+    for (const r of [0, 1]) expect(edit(settled, "local-2", r, 150)).toBe(settled);
+    let blk = confirmBetsInOrder(startChinchiro(["A", "B"]), 0, [["local-2", 500]]);
+    blk = localSessionReducer(blk, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    blk = localSessionReducer(blk, { type: "NEXT_ROUND" });
+    expect(blk.roundBlock).not.toBeNull();
+    expect(edit(blk, "local-2", 1, 100)).toBe(blk);
+    const bj = startChinchiro(["A", "B"], { gameType: "blackjack" });
+    expect(edit(bj, "local-2", 0, 100)).toBe(bj);
+  });
 });
