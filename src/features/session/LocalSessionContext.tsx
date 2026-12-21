@@ -15,6 +15,7 @@ interface LocalSessionContextValue {
   readonly state: LocalSessionStoreState;
   startSession(playerNames: readonly string[], config: LocalSessionConfig): void;
   confirmChildBet(childId: string, roundIndex: number, amount: number): void;
+  updateConfirmedChildBet(childId: string, roundIndex: number, amount: number): void;
   skipBetPhaseWithDefault(): void;
   applyRoll(dice: DiceRoll): void;
   applyBlackjackAction(action: BlackjackAction): void;
@@ -41,6 +42,8 @@ export function LocalSessionProvider({ children }: { readonly children: ReactNod
         dispatch({ type: "START_SESSION", playerNames, config }),
       confirmChildBet: (childId, roundIndex, amount) =>
         dispatch({ type: "CONFIRM_CHILD_BET", childId, roundIndex, amount }),
+      updateConfirmedChildBet: (childId, roundIndex, amount) =>
+        dispatch({ type: "UPDATE_CONFIRMED_CHILD_BET", childId, roundIndex, amount }),
       skipBetPhaseWithDefault: () => dispatch({ type: "SKIP_BET_PHASE_WITH_DEFAULT" }),
       applyRoll: (dice) => dispatch({ type: "APPLY_ROLL", dice }),
       applyBlackjackAction: (action) => dispatch({ type: "APPLY_BLACKJACK_ACTION", action }),

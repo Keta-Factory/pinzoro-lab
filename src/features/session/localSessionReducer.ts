@@ -1,4 +1,3 @@
-import { MAX_CUSTOM_BET_AMOUNT } from "@/domain/chips/customBetInput";
 import { type ActiveRound, isActiveRoundSettled } from "@/domain/games/activeRound";
 import {
   applyBlackjackAction,
@@ -18,8 +17,6 @@ import {
 import { applyRollToRound, createChinchiroRound } from "@/domain/games/chinchiro/roundState";
 import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 import {
-  canPlaceBetAmount,
-  findDefaultBetShortageChildIds,
   mergeShortageSpectatorIds,
   planNextRound,
   pruneShortageSpectatorIds,
@@ -37,9 +34,17 @@ import {
   type SessionSummaryEntry,
 } from "@/domain/session/session";
 import {
+  confirmChildBetInPhase,
+  type LocalBetPhase,
+  resolveSkipBetPhaseAmounts,
+  updateConfirmedChildBetInPhase,
+} from "@/features/session/localBetPhase";
+import {
   applyLocalChinchiroSettingsUpdate,
   extractLocalChinchiroSettings,
 } from "@/features/session/localChinchiroSettings";
+
+export type { LocalBetPhase } from "@/features/session/localBetPhase";
 
 export interface LocalSessionConfig {
   readonly gameType: GameType;
@@ -51,14 +56,6 @@ export interface LocalSessionConfig {
   readonly presentationFrequency: PresentationFrequency;
   readonly chinchiroRates?: ChinchiroHandRateSetting;
   readonly vitaFrequency?: VitaFrequencyPreset;
-}
-
-export interface LocalBetPhase {
-  readonly parentId: string;
-  readonly childIds: readonly string[];
-  readonly cycleNo: number;
-  readonly activeChildIndex: number;
-  readonly bets: Readonly<Record<string, number>>;
 }
 
 export type LocalRoundBlock =
@@ -106,6 +103,12 @@ export type LocalSessionAction =
     }
   | {
       readonly type: "CONFIRM_CHILD_BET";
+      readonly childId: string;
+      readonly roundIndex: number;
+      readonly amount: number;
+    }
+  | {
+      readonly type: "UPDATE_CONFIRMED_CHILD_BET";
       readonly childId: string;
       readonly roundIndex: number;
       readonly amount: number;
@@ -316,59 +319,52 @@ function reduceConfirmChildBet(
   amount: number,
 ): LocalSessionStoreState {
   if (state.session?.status !== "playing" || !state.betPhase) return state;
-  if (state.session.rounds.length !== roundIndex) return state;
+  const result = confirmChildBetInPhase({
+    session: state.session,
+    betPhase: state.betPhase,
+    childId,
+    roundIndex,
+    amount,
+  });
+  if (result.status === "ignored") return state;
+  if (result.status === "continue") {
+    return { ...state, betPhase: result.betPhase };
+  }
+  return openChinchiroRoundFromBetPhase(state, state.betPhase, result.childBets);
+}
 
-  const activeChildId = state.betPhase.childIds[state.betPhase.activeChildIndex];
-  if (!activeChildId || activeChildId !== childId) return state;
-
-  const child = state.session.participants.find((participant) => participant.id === activeChildId);
-  if (!child || amount > MAX_CUSTOM_BET_AMOUNT || !canPlaceBetAmount(child.currentChips, amount)) {
+function reduceUpdateConfirmedChildBet(
+  state: LocalSessionStoreState,
+  childId: string,
+  roundIndex: number,
+  amount: number,
+): LocalSessionStoreState {
+  if (
+    state.session?.status !== "playing" ||
+    state.config.gameType !== "chinchiro" ||
+    !state.betPhase ||
+    state.activeRound !== null
+  ) {
     return state;
   }
-
-  const nextBets: Record<string, number> = { ...state.betPhase.bets, [activeChildId]: amount };
-  const nextIndex = state.betPhase.activeChildIndex + 1;
-  if (nextIndex < state.betPhase.childIds.length) {
-    return {
-      ...state,
-      betPhase: { ...state.betPhase, activeChildIndex: nextIndex, bets: nextBets },
-    };
-  }
-  return openChinchiroRoundFromBetPhase(state, state.betPhase, nextBets);
+  const nextBetPhase = updateConfirmedChildBetInPhase({
+    session: state.session,
+    betPhase: state.betPhase,
+    childId,
+    roundIndex,
+    amount,
+  });
+  return nextBetPhase ? { ...state, betPhase: nextBetPhase } : state;
 }
 
 function reduceSkipBetPhaseWithDefault(state: LocalSessionStoreState): LocalSessionStoreState {
   if (state.session?.status !== "playing" || !state.betPhase) return state;
-
-  const shortageChildIds = findDefaultBetShortageChildIds({
-    participants: state.session.participants,
-    childIds: state.betPhase.childIds,
-    confirmedBets: state.betPhase.bets,
+  const resolvedBets = resolveSkipBetPhaseAmounts({
+    session: state.session,
+    betPhase: state.betPhase,
     baseBet: state.config.baseBet,
   });
-  if (shortageChildIds.length > 0) return state;
-
-  const participantById = new Map(
-    state.session.participants.map((participant) => [participant.id, participant]),
-  );
-  const resolvedBets: Record<string, number> = {};
-  for (const childId of state.betPhase.childIds) {
-    const confirmed = state.betPhase.bets[childId];
-    if (confirmed !== undefined) {
-      resolvedBets[childId] = confirmed;
-      continue;
-    }
-    const child = participantById.get(childId);
-    if (
-      !child ||
-      state.config.baseBet > MAX_CUSTOM_BET_AMOUNT ||
-      !canPlaceBetAmount(child.currentChips, state.config.baseBet)
-    ) {
-      return state;
-    }
-    resolvedBets[childId] = state.config.baseBet;
-  }
-  return openChinchiroRoundFromBetPhase(state, state.betPhase, resolvedBets);
+  return resolvedBets ? openChinchiroRoundFromBetPhase(state, state.betPhase, resolvedBets) : state;
 }
 
 function reduceApplyRoll(
@@ -630,6 +626,9 @@ export function localSessionReducer(
 
     case "CONFIRM_CHILD_BET":
       return reduceConfirmChildBet(state, action.childId, action.roundIndex, action.amount);
+
+    case "UPDATE_CONFIRMED_CHILD_BET":
+      return reduceUpdateConfirmedChildBet(state, action.childId, action.roundIndex, action.amount);
 
     case "SKIP_BET_PHASE_WITH_DEFAULT":
       return reduceSkipBetPhaseWithDefault(state);
