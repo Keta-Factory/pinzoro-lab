@@ -285,6 +285,7 @@ export default function LocalPlayScreen() {
   const {
     state,
     confirmChildBet,
+    updateConfirmedChildBet,
     skipBetPhaseWithDefault,
     applyRoll,
     applyBlackjackAction,
@@ -462,6 +463,7 @@ export default function LocalPlayScreen() {
           pendingRejoinChoiceCount={pendingRejoinChoiceCount}
           e2eSpinRng={e2eSpinRng}
           onConfirmBet={confirmChildBet}
+          onUpdateConfirmedBet={updateConfirmedChildBet}
           onSkipBet={skipBetPhaseWithDefault}
           onApplyRoll={applyRoll}
           onApplyBlackjackAction={applyBlackjackAction}
