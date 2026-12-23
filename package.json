@@ -2,7 +2,7 @@
   "name": "pinzoro-lab",
   "version": "1.0.0",
   "private": true,
-  "packageManager": "pnpm@9.15.9",
+  "packageManager": "pnpm@12.29.0",
   "main": "expo-router/entry",
   "dependencies": {
     "@shopify/react-native-skia": "2.14.0",
