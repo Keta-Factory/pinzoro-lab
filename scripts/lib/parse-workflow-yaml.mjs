@@ -164,6 +164,7 @@ function splitKeyValue(raw, lineNo) {
   if (colonIndex === -1) return null;
   const rawKey = clean.slice(0, colonIndex).trim();
   if (rawKey === "") throw new Error(`Empty YAML mapping key at line ${lineNo}`);
+  if (rawKey === "<<") throw new Error(`Unsupported YAML merge key "<<" at line ${lineNo}`);
   const key = String(parseScalar(rawKey));
   const rest = clean.slice(colonIndex + 1).trim();
   return { key, rest };
@@ -218,23 +219,34 @@ function parseScalar(raw) {
   if (trimmed === "false") return false;
   if (trimmed.startsWith('"') || trimmed.startsWith("'")) return parseQuotedString(trimmed);
   if (trimmed.startsWith("[") || trimmed.startsWith("{")) return parseFlowCollection(trimmed);
+  if (trimmed.startsWith("&") || trimmed.startsWith("*")) {
+    throw new Error(`Unsupported YAML anchor or alias: ${trimmed}`);
+  }
   if (NUMBER_RE.test(trimmed)) return Number(trimmed);
   return trimmed;
 }
 
+function isIndentedLine(line) {
+  return line.startsWith(" ") || line.startsWith("\t");
+}
+
+function joinFoldedLine(line, prev, lastNonEmptyIndented) {
+  if (line === "") return "\n";
+  const indented = isIndentedLine(line);
+  if (prev === "") {
+    return lastNonEmptyIndented === false && !indented ? line : `\n${line}`;
+  }
+  return indented || lastNonEmptyIndented ? `\n${line}` : ` ${line}`;
+}
+
 function foldBlockLines(lines) {
   const out = [];
+  let lastNonEmptyIndented = null;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
-    const prev = lines[i - 1];
-    if (i === 0) {
-      out.push(line);
-    } else if (line === "" || line.startsWith(" ") || prev.startsWith(" ")) {
-      out.push(`\n${line}`);
-    } else if (prev === "") {
-      out.push(line);
-    } else {
-      out.push(` ${line}`);
+    out.push(i === 0 ? line : joinFoldedLine(line, lines[i - 1], lastNonEmptyIndented));
+    if (line !== "") {
+      lastNonEmptyIndented = isIndentedLine(line);
     }
   }
   return out.join("");

@@ -93,6 +93,31 @@ jobs:
   assert.equal(parseWorkflowYaml("---\n...\n"), null);
 });
 
+test("rejects unquoted YAML anchors, aliases, and merge keys while allowing quoted literals", () => {
+  assert.throws(() => parseWorkflowYaml("a: &anchor value\n"), /Unsupported YAML anchor or alias/);
+  assert.throws(() => parseWorkflowYaml("a: *alias\n"), /Unsupported YAML anchor or alias/);
+  assert.throws(() => parseWorkflowYaml("a: [*alias]\n"), /Unsupported YAML anchor or alias/);
+  assert.throws(() => parseWorkflowYaml("<<: { a: 1 }\n"), /Unsupported YAML merge key/);
+  assert.throws(() => parseWorkflowYaml("<<: *defaults\n"), /Unsupported YAML merge key/);
+  assert.deepEqual(
+    parseWorkflowYaml(`
+star: "*literal"
+amp: '&literal'
+"<<": "kept"
+glob: "**/*.md"
+`),
+    { star: "*literal", amp: "&literal", "<<": "kept", glob: "**/*.md" },
+  );
+});
+
+test("folds block scalars preserving newlines around tab-indented lines and blank lines after indented lines", () => {
+  assert.equal(parseWorkflowYaml("k: >\n  a\n  \tb\n  c\n").k, "a\n\tb\nc\n");
+  assert.equal(parseWorkflowYaml("k: >\n  a\n   b\n\n  c\n").k, "a\n b\n\nc\n");
+  assert.equal(parseWorkflowYaml("k: >\n  a\n  \tb\n\n  c\n").k, "a\n\tb\n\nc\n");
+  assert.equal(parseWorkflowYaml("k: >\n  a\n\n   b\n\n  c\n").k, "a\n\n b\n\nc\n");
+  assert.equal(parseWorkflowYaml("k: >\n\n  a\n  b\n").k, "\na b\n");
+});
+
 test("keeps __proto__ as an own property without mutating Object.prototype", () => {
   const parsed = parseWorkflowYaml("__proto__:\n  polluted: true\n");
   assert.equal({}.polluted, undefined);
