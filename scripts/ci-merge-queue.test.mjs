@@ -4,9 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { parse } from "yaml";
+import { parseWorkflowYaml } from "./lib/parse-workflow-yaml.mjs";
 
-const workflow = parse(fs.readFileSync(".github/workflows/ci.yml", "utf8"));
+const workflow = parseWorkflowYaml(fs.readFileSync(".github/workflows/ci.yml", "utf8"));
 const { verify, pr, ci } = workflow.jobs;
 const changes = verify.steps.find((step) => step.id === "changes");
 

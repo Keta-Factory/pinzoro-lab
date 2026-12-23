@@ -170,7 +170,7 @@ export interface OnlineChinchiroErrorPort {
   onSettlementError(message: string, cause: unknown): void;
 }
 
-export interface OnlineChinchiroPendingSettlementInput {
+interface OnlineChinchiroPendingSettlementInput {
   readonly sessionId: string;
   readonly roundNo: number;
   readonly cycleNo: number;

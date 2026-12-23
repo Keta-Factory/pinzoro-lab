@@ -53,7 +53,7 @@ export type HostDealLineupResolution =
   | { readonly status: "new"; readonly lineup: ActiveRoundLineup }
   | { readonly status: "redeal"; readonly lineup: ActiveRoundLineup };
 
-export function hasInterruptedBlackjackLineup(
+function hasInterruptedBlackjackLineup(
   snap: RoomSnapshot,
   gameType: GameType = snap.session.settings.gameType,
 ): boolean {
