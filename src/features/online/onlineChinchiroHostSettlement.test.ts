@@ -10,7 +10,7 @@ import {
   recordOnlineTurnBannerAck,
   syncOnlineTurnBannerGate,
 } from "@/domain/games/chinchiro/onlineTurnBannerGate";
-import { createChinchiroRound } from "@/domain/games/chinchiro/roundState";
+import { applyRollToRound, createChinchiroRound } from "@/domain/games/chinchiro/roundState";
 import { buildChinchiroTurnKey } from "@/domain/games/chinchiro/turnBanner";
 import { createOnlineChinchiroRoomBridge } from "@/features/online/onlineChinchiroRoomAdapter";
 import {
@@ -119,6 +119,21 @@ function createReadyGate() {
     requiredParticipantIds: [P1, P2],
   });
   return gate;
+}
+
+function createParentTurnChinchiroTracked(): TrackedActiveRound {
+  return {
+    roundNo: 1,
+    cycleNo: 1,
+    round: {
+      gameType: "chinchiro",
+      state: applyRollToRound(
+        createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
+        [2, 2, 4],
+      ),
+    },
+    chinchiroRolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] }],
+  };
 }
 
 function createSettledChinchiroTracked(): TrackedActiveRound {
@@ -381,14 +396,7 @@ describe("onlineChinchiro host settlement integration", () => {
   it("通常精算は同一サービス主体へ保存し、直後の次局開始・ゲーム切替・終了でも同一局を二重保存しない", async () => {
     const createActiveRoundHarness = () =>
       createIntegratedHarness({
-        initialTracked: {
-          roundNo: 1,
-          cycleNo: 1,
-          round: {
-            gameType: "chinchiro",
-            state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
-          },
-        },
+        initialTracked: createParentTurnChinchiroTracked(),
         rollDice: () => [1, 1, 1],
       });
 
@@ -503,14 +511,7 @@ describe("onlineChinchiro host settlement integration", () => {
     let releaseBlocker!: () => void;
     let drawCount = 0;
     const harness = createIntegratedHarness({
-      initialTracked: {
-        roundNo: 1,
-        cycleNo: 1,
-        round: {
-          gameType: "chinchiro",
-          state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
-        },
-      },
+      initialTracked: createParentTurnChinchiroTracked(),
       rollDice: () => (drawCount++ === 0 ? [1, 1, 1] : [1, 2, 3]),
       onAddChips: () =>
         new Promise<void>((resolve) => {
@@ -525,14 +526,7 @@ describe("onlineChinchiro host settlement integration", () => {
     expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, oldRolled?.rollId ?? "")).toBe(true);
 
     harness.bridge.resetPending();
-    harness.trackedRoundRef.current = {
-      roundNo: 1,
-      cycleNo: 1,
-      round: {
-        gameType: "chinchiro",
-        state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
-      },
-    };
+    harness.trackedRoundRef.current = createParentTurnChinchiroTracked();
 
     const newRolled = await harness.bridge.requestMyRoll(`1:${P1}:0`);
     expect(newRolled).not.toBeNull();
@@ -560,14 +554,7 @@ describe("onlineChinchiro host settlement integration", () => {
     let releaseBlocker!: () => void;
     let drawCount = 0;
     const harness = createIntegratedHarness({
-      initialTracked: {
-        roundNo: 1,
-        cycleNo: 1,
-        round: {
-          gameType: "chinchiro",
-          state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
-        },
-      },
+      initialTracked: createParentTurnChinchiroTracked(),
       rollDice: () => (drawCount++ === 0 ? [1, 1, 1] : [1, 4, 6]),
       onAddChips: () =>
         new Promise<void>((resolve) => {
@@ -582,14 +569,7 @@ describe("onlineChinchiro host settlement integration", () => {
     expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, oldRolled?.rollId ?? "")).toBe(true);
 
     harness.bridge.resetPending();
-    harness.trackedRoundRef.current = {
-      roundNo: 1,
-      cycleNo: 1,
-      round: {
-        gameType: "chinchiro",
-        state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
-      },
-    };
+    harness.trackedRoundRef.current = createParentTurnChinchiroTracked();
 
     const preSyncRolled = await harness.bridge.requestMyRoll(`1:${P1}:0`);
     expect(preSyncRolled).not.toBeNull();
@@ -599,6 +579,7 @@ describe("onlineChinchiro host settlement integration", () => {
       parentId: P1,
       childIds: [P2],
       rolls: [
+        { actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] as const },
         { actorParticipantId: P1, rollIndex: 0, dice: [1, 4, 6] as const },
         { actorParticipantId: P1, rollIndex: 1, dice: [1, 2, 3] as const },
       ],
@@ -640,14 +621,7 @@ describe("onlineChinchiro host settlement integration", () => {
   it("再入室時の途中投球同期後に旧世代rollId確定と重複ROLL_COMPLETEDを拒否し次投の正当なrollIdのみ確定するが未検証履歴局は精算しない", async () => {
     let drawCount = 0;
     const harness = createIntegratedHarness({
-      initialTracked: {
-        roundNo: 1,
-        cycleNo: 1,
-        round: {
-          gameType: "chinchiro",
-          state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
-        },
-      },
+      initialTracked: createParentTurnChinchiroTracked(),
       rollDice: () => (drawCount++ === 0 ? [4, 5, 6] : [1, 1, 1]),
     });
 
@@ -659,7 +633,10 @@ describe("onlineChinchiro host settlement integration", () => {
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 4, 6] }],
+        rolls: [
+          { actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] },
+          { actorParticipantId: P1, rollIndex: 0, dice: [1, 4, 6] },
+        ],
       }),
     ).toBe(true);
     expect(await harness.bridge.commitMyRoll(`1:${P1}:0`, staleRolled?.rollId ?? "")).toBe(false);
@@ -680,7 +657,7 @@ describe("onlineChinchiro host settlement integration", () => {
     await harness.flushMutationQueue();
 
     expect(harness.trackedRoundRef.current?.chinchiroRolls?.map((r) => r.rollIndex)).toEqual([
-      0, 1,
+      0, 0, 1,
     ]);
     expect(harness.trackedRoundRef.current?.round.state.phase).toBe("SETTLED");
     expect(harness.servicePersisted).toEqual([]);

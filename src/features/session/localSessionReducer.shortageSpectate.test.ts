@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 import {
   INITIAL_LOCAL_SESSION_STATE,
   type LocalSessionConfig,
@@ -44,6 +45,20 @@ function confirmBetsInOrder(
   );
 }
 
+function settleChinchiroWithParentRoll(
+  initial: LocalSessionStoreState,
+  parentDice: DiceRoll,
+): LocalSessionStoreState {
+  let state = initial;
+  while (
+    state.activeRound?.gameType === "chinchiro" &&
+    state.activeRound.state.phase === "CHILD_TURNS"
+  ) {
+    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [2, 2, 4] });
+  }
+  return localSessionReducer(state, { type: "APPLY_ROLL", dice: parentDice });
+}
+
 function finishBlackjackRound(
   initial: LocalSessionStoreState,
   bustChildIds: readonly string[] = [],
@@ -83,7 +98,7 @@ describe("localSessionReducer fixed_bet_shortage spectator continuation", () => 
       ["local-3", 50],
       ["local-4", 50],
     ]);
-    childShortage = localSessionReducer(childShortage, { type: "APPLY_ROLL", dice: [1, 2, 3] });
+    childShortage = settleChinchiroWithParentRoll(childShortage, [1, 2, 3]);
     expect(childShortage.session?.participants.map((p) => p.currentChips)).toEqual([
       50, 1750, 1100, 1100,
     ]);
@@ -113,7 +128,7 @@ describe("localSessionReducer fixed_bet_shortage spectator continuation", () => 
       ["local-3", 100],
       ["local-4", 100],
     ]);
-    parentShortage = localSessionReducer(parentShortage, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    parentShortage = settleChinchiroWithParentRoll(parentShortage, [1, 1, 1]);
     expect(parentShortage.session?.participants.map((p) => p.currentChips)).toEqual([
       4950, 50, 1500, 1500,
     ]);
@@ -146,7 +161,7 @@ describe("localSessionReducer fixed_bet_shortage spectator continuation", () => 
       ["local-3", 100],
       ["local-4", 100],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     state = localSessionReducer(state, { type: "SWITCH_GAME", gameType: "blackjack" });
 
     state = localSessionReducer(state, { type: "CONTINUE_WITH_SHORTAGE_SPECTATORS" });
@@ -186,7 +201,7 @@ describe("localSessionReducer fixed_bet_shortage spectator continuation", () => 
       ["local-2", 375],
       ["local-3", 100],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 2, 3] });
+    state = settleChinchiroWithParentRoll(state, [1, 2, 3]);
     expect(state.session?.participants.map((p) => p.currentChips)).toEqual([50, 1750, 1200]);
 
     state = localSessionReducer(state, { type: "SWITCH_GAME", gameType: "blackjack" });
@@ -236,7 +251,7 @@ describe("localSessionReducer fixed_bet_shortage spectator continuation", () => 
       ["local-3", 100],
       ["local-4", 100],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     state = localSessionReducer(state, { type: "SWITCH_GAME", gameType: "blackjack" });
     state = localSessionReducer(state, { type: "CONTINUE_WITH_SHORTAGE_SPECTATORS" });
 
@@ -294,7 +309,7 @@ describe("localSessionReducer fixed_bet_shortage spectator continuation", () => 
     vi.spyOn(Math, "random").mockReturnValue(0);
     let twoPlayers = startChinchiro(["アリス", "ボブ"]);
     twoPlayers = confirmBetsInOrder(twoPlayers, 0, [["local-2", 190]]);
-    twoPlayers = localSessionReducer(twoPlayers, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    twoPlayers = settleChinchiroWithParentRoll(twoPlayers, [1, 1, 1]);
     twoPlayers = localSessionReducer(twoPlayers, { type: "SWITCH_GAME", gameType: "blackjack" });
 
     expect(twoPlayers.roundBlock).toEqual({
@@ -317,10 +332,10 @@ describe("localSessionReducer fixed_bet_shortage spectator continuation", () => 
       ["local-3", 1950],
       ["local-4", 1150],
     ]);
-    fourPlayers = localSessionReducer(fourPlayers, { type: "APPLY_ROLL", dice: [1, 1, 5] });
     fourPlayers = localSessionReducer(fourPlayers, { type: "APPLY_ROLL", dice: [1, 1, 2] });
     fourPlayers = localSessionReducer(fourPlayers, { type: "APPLY_ROLL", dice: [1, 1, 2] });
     fourPlayers = localSessionReducer(fourPlayers, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    fourPlayers = localSessionReducer(fourPlayers, { type: "APPLY_ROLL", dice: [1, 1, 5] });
     expect(fourPlayers.session?.participants.map((p) => p.currentChips)).toEqual([
       150, 50, 50, 7750,
     ]);
@@ -370,7 +385,7 @@ describe("localSessionReducer fixed_bet_shortage spectator continuation", () => 
       ["local-2", 375],
       ["local-3", 100],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 2, 3] });
+    state = settleChinchiroWithParentRoll(state, [1, 2, 3]);
     expect(state.session?.participants.map((p) => p.currentChips)).toEqual([50, 1750, 1200]);
 
     state = localSessionReducer(state, { type: "SWITCH_GAME", gameType: "blackjack" });
@@ -406,7 +421,7 @@ describe("localSessionReducer fixed_bet_shortage spectator continuation", () => 
       ["local-2", 375],
       ["local-3", 100],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 2, 3] });
+    state = settleChinchiroWithParentRoll(state, [1, 2, 3]);
     state = localSessionReducer(state, { type: "SWITCH_GAME", gameType: "blackjack" });
     state = localSessionReducer(state, { type: "CONTINUE_WITH_SHORTAGE_SPECTATORS" });
     expect(state.shortageSpectatorIds).toEqual(["local-1"]);

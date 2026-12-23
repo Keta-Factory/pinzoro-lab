@@ -248,6 +248,17 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       requiredParticipantIds: [P1, P2],
     });
 
+    if (trackedRoundRef.current?.round.gameType === "chinchiro") {
+      trackedRoundRef.current = {
+        ...trackedRoundRef.current,
+        round: {
+          gameType: "chinchiro",
+          state: applyRollToRound(trackedRoundRef.current.round.state, [2, 2, 4]),
+        },
+        chinchiroRolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] }],
+      };
+    }
+
     const bridge = createOnlineChinchiroRoomBridge({
       sessionId: "session-1",
       isHostRef: { current: true },
@@ -270,13 +281,10 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       refreshUntilSettledSynced: async () => snapshotRef.current,
     });
 
-    const round1Roll = await bridge.requestMyRoll("1:11111111-1111-4111-8111-111111111111:0");
+    const round1Roll = await bridge.requestMyRoll(`1:${P1}:0`);
     expect(round1Roll?.dice).toEqual([1, 1, 1]);
 
-    const committed = await bridge.commitMyRoll(
-      "1:11111111-1111-4111-8111-111111111111:0",
-      round1Roll?.rollId ?? "",
-    );
+    const committed = await bridge.commitMyRoll(`1:${P1}:0`, round1Roll?.rollId ?? "");
     expect(committed).toBe(true);
     expect(trackedRoundRef.current?.round.state.phase).toBe("SETTLED");
 
@@ -422,7 +430,7 @@ describe("online chinchiro settings schema, host authority, and next-round isola
     };
     const snapshotRef = { current: snap as RoomSnapshot | null };
     const trackedRoundRef = { current: tracked as TrackedActiveRound | null };
-    const turnKey = buildChinchiroTurnKey({ roundNo: 1, phase: "PARENT_TURN", activePlayerId: P1 });
+    const turnKey = buildChinchiroTurnKey({ roundNo: 1, phase: "CHILD_TURNS", activePlayerId: P2 });
     let gate = syncOnlineTurnBannerGate(createInitialOnlineTurnBannerGateState(), turnKey, [
       P1,
       P2,
@@ -445,7 +453,7 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       sessionId: "session-1",
       isHostRef: { current: false },
       isTransitioningRef: { current: false },
-      selfParticipantIdRef: { current: P1 },
+      selfParticipantIdRef: { current: P2 },
       channelRef: { current: channel },
       snapshotRef,
       trackedRoundRef,
@@ -465,11 +473,11 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       refreshUntilSettledSynced: async () => snapshotRef.current,
     });
 
-    const firstRoll = await bridge.requestMyRoll(`1:${P1}:0`);
+    const firstRoll = await bridge.requestMyRoll(`1:${P2}:0`);
     expect(firstRoll).not.toBeNull();
     const firstKind = evaluateHand(firstRoll?.dice ?? [1, 1, 1]).kind;
     expect(firstKind === "POINT" || firstKind === "MENASHI").toBe(true);
-    const committedFirst = await bridge.commitMyRoll(`1:${P1}:0`, firstRoll?.rollId ?? "");
+    const committedFirst = await bridge.commitMyRoll(`1:${P2}:0`, firstRoll?.rollId ?? "");
     expect(committedFirst).toBe(true);
     expect(trackedRoundRef.current?.chinchiroRates).toEqual(ZERO_ALL);
 
@@ -490,7 +498,7 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       sessionId: "session-1",
       isHostRef: { current: false },
       isTransitioningRef: { current: false },
-      selfParticipantIdRef: { current: P1 },
+      selfParticipantIdRef: { current: P2 },
       channelRef: { current: channel },
       snapshotRef,
       trackedRoundRef,
@@ -509,7 +517,7 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       },
       refreshUntilSettledSynced: async () => snapshotRef.current,
     });
-    const reroll = await rerollBridge.requestMyRoll(`1:${P1}:1`);
+    const reroll = await rerollBridge.requestMyRoll(`1:${P2}:1`);
     expect(reroll).not.toBeNull();
     const rerollKind = evaluateHand(reroll?.dice ?? [1, 1, 1]).kind;
     expect(rerollKind === "POINT" || rerollKind === "MENASHI").toBe(true);
@@ -532,8 +540,8 @@ describe("online chinchiro settings schema, host authority, and next-round isola
     };
     const turnKey2 = buildChinchiroTurnKey({
       roundNo: 2,
-      phase: "PARENT_TURN",
-      activePlayerId: P1,
+      phase: "CHILD_TURNS",
+      activePlayerId: P2,
     });
     let gate2 = syncOnlineTurnBannerGate(createInitialOnlineTurnBannerGateState(), turnKey2, [
       P1,
@@ -553,7 +561,7 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       sessionId: "session-1",
       isHostRef: { current: false },
       isTransitioningRef: { current: false },
-      selfParticipantIdRef: { current: P1 },
+      selfParticipantIdRef: { current: P2 },
       channelRef: { current: channel },
       snapshotRef,
       trackedRoundRef,
@@ -573,7 +581,7 @@ describe("online chinchiro settings schema, host authority, and next-round isola
       refreshUntilSettledSynced: async () => snapshotRef.current,
     });
 
-    const round2Roll = await round2Bridge.requestMyRoll(`2:${P1}:0`);
+    const round2Roll = await round2Bridge.requestMyRoll(`2:${P2}:0`);
     expect(round2Roll).not.toBeNull();
     expect(evaluateHand(round2Roll?.dice ?? [1, 2, 3]).kind).toBe("ARASHI");
   });

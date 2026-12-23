@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CUSTOM_BET_AMOUNT } from "@/domain/chips/customBetInput";
+import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 import {
   INITIAL_LOCAL_SESSION_STATE,
   type LocalSessionConfig,
@@ -45,6 +46,20 @@ function confirmBetsInOrder(
   );
 }
 
+function settleChinchiroWithParentRoll(
+  initial: LocalSessionStoreState,
+  parentDice: DiceRoll,
+): LocalSessionStoreState {
+  let state = initial;
+  while (
+    state.activeRound?.gameType === "chinchiro" &&
+    state.activeRound.state.phase === "CHILD_TURNS"
+  ) {
+    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [2, 2, 4] });
+  }
+  return localSessionReducer(state, { type: "APPLY_ROLL", dice: parentDice });
+}
+
 function finishBlackjackRound(
   initial: LocalSessionStoreState,
   bustChildIds: readonly string[] = [],
@@ -78,41 +93,21 @@ describe("localSessionReducer BET phase and game switching", () => {
     expect(state.activeCycleNo).toBe(1);
     expect(state.roundBlock).toBeNull();
 
+    const confirmBet = (
+      s: LocalSessionStoreState,
+      childId: string,
+      roundIndex: number,
+      amount: number,
+    ) => localSessionReducer(s, { type: "CONFIRM_CHILD_BET", childId, roundIndex, amount });
     expect(localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] })).toBe(state);
     expect(localSessionReducer(state, { type: "NEXT_ROUND" })).toBe(state);
     for (const amount of [0, -100, 1.5, Number.NaN]) {
-      expect(
-        localSessionReducer(state, {
-          type: "CONFIRM_CHILD_BET",
-          childId: "local-2",
-          roundIndex: 0,
-          amount,
-        }),
-      ).toBe(state);
+      expect(confirmBet(state, "local-2", 0, amount)).toBe(state);
     }
-    expect(
-      localSessionReducer(state, {
-        type: "CONFIRM_CHILD_BET",
-        childId: "local-3",
-        roundIndex: 0,
-        amount: 500,
-      }),
-    ).toBe(state);
-    expect(
-      localSessionReducer(state, {
-        type: "CONFIRM_CHILD_BET",
-        childId: "local-2",
-        roundIndex: 1,
-        amount: 500,
-      }),
-    ).toBe(state);
+    expect(confirmBet(state, "local-3", 0, 500)).toBe(state);
+    expect(confirmBet(state, "local-2", 1, 500)).toBe(state);
 
-    state = localSessionReducer(state, {
-      type: "CONFIRM_CHILD_BET",
-      childId: "local-2",
-      roundIndex: 0,
-      amount: 500,
-    });
+    state = confirmBet(state, "local-2", 0, 500);
     expect(state.betPhase?.activeChildIndex).toBe(1);
     expect(state.betPhase?.bets).toEqual({ "local-2": 500 });
     expect(state.activeRound).toBeNull();
@@ -150,7 +145,7 @@ describe("localSessionReducer BET phase and game switching", () => {
       }),
     ).toBe(state);
 
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     expect(state.session?.participants.map((p) => p.currentChips)).toEqual([4500, -1500, 0]);
 
     const pausedState = localSessionReducer(state, { type: "NEXT_ROUND" });
@@ -239,7 +234,7 @@ describe("localSessionReducer BET phase and game switching", () => {
     expect(state.betPhase).toBeNull();
     expect(state.activeRound?.gameType).toBe("chinchiro");
 
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     expect(state.session?.participants.map((p) => p.currentChips)).toEqual([1500, 500]);
     expect(state.session?.currentParentIndex).toBe(1);
     expect(state.session?.rounds[0]?.gameType).toBe("chinchiro");
@@ -273,7 +268,7 @@ describe("localSessionReducer spectator participation and rebuy", () => {
       ["local-3", 500],
       ["local-4", 50],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     expect(state.session?.participants.map((p) => p.currentChips)).toEqual([
       6250, -1500, -1500, 750,
     ]);
@@ -316,7 +311,7 @@ describe("localSessionReducer spectator participation and rebuy", () => {
     expect(state.activeRound?.state.childIds).toEqual(["local-1"]);
     expect(state.activeCycleNo).toBe(1);
 
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     expect(state.session?.participants.map((p) => p.currentChips)).toEqual([
       -3750, 500, 500, 10750,
     ]);
@@ -366,7 +361,7 @@ describe("localSessionReducer spectator participation and rebuy", () => {
       ["local-2", 500],
       ["local-3", 100],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     expect(state.session?.participants.map((p) => p.currentChips)).toEqual([4000, -1500, 500]);
 
     state = localSessionReducer(state, {
@@ -390,7 +385,7 @@ describe("localSessionReducer spectator participation and rebuy", () => {
   it("参加可能メンバーが2名未満のときは一時停止し、ゲーム切替でも迂回できず、正残高リバイ後にNEXT_ROUNDで再開できる", () => {
     let state = startChinchiro(["アリス", "ボブ"]);
     state = confirmBetsInOrder(state, 0, [["local-2", 500]]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     expect(state.session?.participants.map((p) => p.currentChips)).toEqual([3500, -1500]);
 
     state = localSessionReducer(state, { type: "NEXT_ROUND" });
@@ -476,7 +471,7 @@ describe("localSessionReducer spectator participation and rebuy", () => {
       ["local-2", 375],
       ["local-3", 100],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 2, 3] });
+    state = settleChinchiroWithParentRoll(state, [1, 2, 3]);
     expect(state.session?.participants[0]?.currentChips).toBe(50);
 
     state = localSessionReducer(state, { type: "NEXT_ROUND" });
@@ -516,7 +511,7 @@ describe("localSessionReducer spectator participation and rebuy", () => {
       ["local-2", 375],
       ["local-3", 100],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 2, 3] });
+    state = settleChinchiroWithParentRoll(state, [1, 2, 3]);
     expect(state.session?.participants.map((p) => p.currentChips)).toEqual([50, 1750, 1200]);
 
     const bjBlocked = localSessionReducer(state, { type: "SWITCH_GAME", gameType: "blackjack" });
@@ -576,7 +571,7 @@ describe("localSessionReducer spectator participation and rebuy", () => {
       ["local-2", 500],
       ["local-3", 100],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     expect(state.session?.participants.map((p) => p.currentChips)).toEqual([4000, -1500, 500]);
 
     const bjStarted = localSessionReducer(state, { type: "SWITCH_GAME", gameType: "blackjack" });
@@ -593,22 +588,20 @@ describe("localSessionReducer spectator participation and rebuy", () => {
   });
 
   it("局中ADD_CHIPSは進行中局のsession親番・周数を維持し、局間(精算後・一時停止)のADD_CHIPSは次局へ再同期する", () => {
+    const addChips = (s: LocalSessionStoreState, participantId: string, amount: number) =>
+      localSessionReducer(s, { type: "ADD_CHIPS", participantId, amount });
     let state = startChinchiro(["アリス", "ボブ", "チャーリー", "デイブ"]);
     state = confirmBetsInOrder(state, 0, [
       ["local-2", 500],
       ["local-3", 500],
       ["local-4", 50],
     ]);
-    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     expect(state.activeRound?.state.phase).toBe("SETTLED");
     expect(state.session?.currentParentIndex).toBe(3);
     expect(state.session?.cycleNo).toBe(1);
 
-    const reboughtOnSettled = localSessionReducer(state, {
-      type: "ADD_CHIPS",
-      participantId: "local-3",
-      amount: 2000,
-    });
+    const reboughtOnSettled = addChips(state, "local-3", 2000);
     expect(reboughtOnSettled.session?.currentParentIndex).toBe(2);
     expect(reboughtOnSettled.session?.cycleNo).toBe(1);
 
@@ -616,22 +609,14 @@ describe("localSessionReducer spectator participation and rebuy", () => {
     expect(state.betPhase?.parentId).toBe("local-4");
     expect(state.session?.currentParentIndex).toBe(3);
 
-    state = localSessionReducer(state, {
-      type: "ADD_CHIPS",
-      participantId: "local-3",
-      amount: 2000,
-    });
+    state = addChips(state, "local-3", 2000);
     expect(state.session?.currentParentIndex).toBe(3);
     expect(state.session?.cycleNo).toBe(1);
 
     state = confirmBetsInOrder(state, 1, [["local-1", 100]]);
     expect(state.activeRound?.state.parentId).toBe("local-4");
 
-    state = localSessionReducer(state, {
-      type: "ADD_CHIPS",
-      participantId: "local-2",
-      amount: 2000,
-    });
+    state = addChips(state, "local-2", 2000);
     expect(state.session?.currentParentIndex).toBe(3);
     expect(state.session?.cycleNo).toBe(1);
   });
@@ -652,7 +637,6 @@ describe("localSessionReducer spectator participation and rebuy", () => {
     state = localSessionReducer(state, { type: "SKIP_BET_PHASE_WITH_DEFAULT" });
     const roundBefore = state.activeRound;
     const sessionBefore = state.session;
-
     state = localSessionReducer(state, {
       type: "SET_PRESENTATION_FREQUENCY",
       presentationFrequency: "none",
@@ -683,11 +667,11 @@ describe("localSessionReducer spectator participation and rebuy", () => {
     expect(edited.activeRound).toBeNull();
     const playing = confirmBetsInOrder(edited, 0, [["local-4", 100]]);
     expect(edit(playing, "local-2", 0, 150)).toBe(playing);
-    const settled = localSessionReducer(playing, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    const settled = settleChinchiroWithParentRoll(playing, [1, 1, 1]);
     expect(settled.session?.participants.map((p) => p.currentChips)).toEqual([4000, 0, -500, 500]);
     for (const r of [0, 1]) expect(edit(settled, "local-2", r, 150)).toBe(settled);
     let blk = confirmBetsInOrder(startChinchiro(["A", "B"]), 0, [["local-2", 500]]);
-    blk = localSessionReducer(blk, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    blk = settleChinchiroWithParentRoll(blk, [1, 1, 1]);
     blk = localSessionReducer(blk, { type: "NEXT_ROUND" });
     expect(blk.roundBlock).not.toBeNull();
     expect(edit(blk, "local-2", 1, 100)).toBe(blk);

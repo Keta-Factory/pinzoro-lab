@@ -295,6 +295,9 @@ describe("localSessionReducer UPDATE_CONFIRMED_CHILD_BET edge cases", () => {
       ["local-3", 50],
       ["local-4", 50],
     ]);
+    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [2, 2, 4] });
+    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [2, 2, 4] });
+    state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [2, 2, 4] });
     state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 1, 1] });
     state = localSessionReducer(state, { type: "NEXT_ROUND" });
     expect(state.betPhase?.childIds).not.toContain("local-2");

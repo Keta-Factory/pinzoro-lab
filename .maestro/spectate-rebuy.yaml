@@ -70,7 +70,7 @@ appId: com.ku74n1.pinzorolab
 - evalScript: ${output.rounds = 0}
 - evalScript: ${output.spectatorChoices = 0}
 - repeat:
-    times: 180
+    times: 260
     while:
       true: ${output.outcome === "" && output.rounds < 6 && Date.now() < output.deadline}
     commands:
