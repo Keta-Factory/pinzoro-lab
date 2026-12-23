@@ -76,7 +76,7 @@ export function SelfStatusBanner({
   return null;
 }
 
-export function BlockedPlayingCard({
+function BlockedPlayingCard({
   roundBlock,
   baseBet,
   participants,

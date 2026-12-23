@@ -1,6 +1,6 @@
 import type { ChipColorIndex } from "./betMotion.data";
 
-export interface ChipFaceSeed {
+interface ChipFaceSeed {
   readonly angle: number;
   readonly light: number;
 }
