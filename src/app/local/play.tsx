@@ -21,6 +21,7 @@ import {
   planNextRound,
 } from "@/domain/session/participation";
 import type { SessionState } from "@/domain/session/session";
+import { buildChinchiroConfirmedHandsMap } from "@/features/games/chinchiro/confirmedHands";
 import { claimInitialLocalTableE2eRng } from "@/features/games/chinchiro/renderers/slot/e2eSlotRng";
 import { AddChipsModal } from "@/features/session/AddChipsModal";
 import { ChinchiroSettingsEntryButton } from "@/features/session/ChinchiroSettingsEntryButton";
@@ -409,6 +410,11 @@ export default function LocalPlayScreen() {
     });
   };
 
+  const confirmedHandsMap =
+    activeRound?.gameType === "chinchiro"
+      ? buildChinchiroConfirmedHandsMap(activeRound.state)
+      : undefined;
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
@@ -502,6 +508,7 @@ export default function LocalPlayScreen() {
           activePlayerId={activePlayerId}
           isBetPhase={betPhase !== null}
           childBetsMap={childBetsMap}
+          confirmedHandsMap={confirmedHandsMap}
           activeLineup={activeLineup}
           shortageIds={rosterShortageIds}
           betMode={currentGameType === "blackjack" ? "fixed" : "custom"}

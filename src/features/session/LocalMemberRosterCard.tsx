@@ -2,10 +2,12 @@ import { StyleSheet, Text, View } from "react-native";
 import { ChipStackView } from "@/components/ChipStackView";
 import { CASINO_THEME } from "@/components/casino/theme.data";
 import { PlayerRoleBadge } from "@/components/PlayerColorBadge";
+import type { ChinchiroHand } from "@/domain/games/chinchiro/rules";
 import { type RoundLineup, resolveParticipantTableStatus } from "@/domain/session/participation";
 import { resolveParticipantColor, resolveRosterCardColors } from "@/domain/session/playerColors";
 import { PARENT_GOLD_DECORATION } from "@/domain/session/playerColors.data";
 import type { SessionState } from "@/domain/session/session";
+import { formatHandLabel, getHandAccentColor } from "@/features/games/chinchiro/handLabel";
 
 type SessionParticipant = SessionState["participants"][number];
 
@@ -16,6 +18,7 @@ interface LocalMemberRosterCardProps {
   readonly activePlayerId: string | null;
   readonly isBetPhase: boolean;
   readonly participantBet: number | undefined;
+  readonly confirmedHand?: ChinchiroHand;
   readonly activeLineup: Pick<RoundLineup, "parentId" | "childIds"> | null;
   readonly shortageIds: readonly string[];
   readonly betMode: "custom" | "fixed";
@@ -30,6 +33,7 @@ export function LocalMemberRosterCard({
   activePlayerId,
   isBetPhase,
   participantBet,
+  confirmedHand,
   activeLineup,
   shortageIds,
   betMode,
@@ -90,6 +94,17 @@ export function LocalMemberRosterCard({
             <Text style={[styles.badgeBase, styles.pendingReturnBadge]}>次局復帰予定</Text>
           )}
           {isBetShortage && <Text style={[styles.badgeBase, styles.shortageBadge]}>BET不足</Text>}
+          {confirmedHand !== undefined && (
+            <Text
+              style={[
+                styles.badgeBase,
+                styles.confirmedHandBadge,
+                { color: getHandAccentColor(confirmedHand) },
+              ]}
+            >
+              確定役：{formatHandLabel(confirmedHand)}
+            </Text>
+          )}
           {!isSpectating && participantBet !== undefined && (
             <Text style={[styles.badgeBase, styles.betBadge]}>
               BET {participantBet.toLocaleString("en-US")}
@@ -192,6 +207,11 @@ const styles = StyleSheet.create({
     color: "#FFD1D8",
     borderWidth: 1,
     borderColor: "rgba(255, 98, 117, 0.55)",
+  },
+  confirmedHandBadge: {
+    backgroundColor: "rgba(14, 7, 11, 0.88)",
+    borderWidth: 1,
+    borderColor: "rgba(246, 211, 149, 0.45)",
   },
   betBadge: {
     backgroundColor: "rgba(14, 7, 11, 0.86)",

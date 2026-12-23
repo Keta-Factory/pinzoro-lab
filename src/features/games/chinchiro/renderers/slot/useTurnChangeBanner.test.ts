@@ -3,12 +3,19 @@ import type { TurnBannerDescriptor } from "@/domain/games/chinchiro/turnBanner";
 import { resolveEffectiveTurnBannerOverlay } from "@/features/games/chinchiro/renderers/slot/useTurnChangeBanner";
 
 const SAMPLE_BANNER: TurnBannerDescriptor = {
-  turnKey: "r1:child-1:0",
-  playerId: "child-1",
-  displayName: "PLAYER 2",
-  role: "child",
-  seatOrder: 1,
-  parentHandLabel: "目なし",
+  turnKey: "1:PARENT_TURN:parent-1",
+  playerId: "parent-1",
+  displayName: "PLAYER 1",
+  role: "parent",
+  seatOrder: 0,
+  confirmedHands: [
+    {
+      playerId: "child-1",
+      displayName: "PLAYER 2",
+      handLabel: "目なし",
+      accentColor: "#9CA3AF",
+    },
+  ],
   immediate: false,
 };
 

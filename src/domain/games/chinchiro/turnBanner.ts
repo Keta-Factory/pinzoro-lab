@@ -3,6 +3,13 @@ import type { ParticipantRole } from "@/domain/session/playerColors.data";
 export const TURN_BANNER_LINGER_MS = 550;
 export const TURN_BANNER_INPUT_GUARD_MS = 280;
 
+export interface TurnBannerConfirmedHand {
+  readonly playerId: string;
+  readonly displayName: string;
+  readonly handLabel: string;
+  readonly accentColor?: string;
+}
+
 export interface TurnBannerDescriptor {
   readonly turnKey: string;
   readonly playerId: string;
@@ -13,6 +20,7 @@ export interface TurnBannerDescriptor {
   readonly parentHandLabel?: string;
   readonly parentHandPrefix?: string;
   readonly parentHandAccentColor?: string;
+  readonly confirmedHands?: readonly TurnBannerConfirmedHand[];
   readonly immediate: boolean;
 }
 
@@ -100,7 +108,7 @@ function createWaitingPresentationState(
 
 export function buildChinchiroTurnKey(input: {
   readonly roundNo: number;
-  readonly phase: "PARENT_TURN" | "CHILD_TURNS";
+  readonly phase: "CHILD_TURNS" | "PARENT_TURN";
   readonly activePlayerId: string;
 }): string {
   return `${input.roundNo}:${input.phase}:${input.activePlayerId}`;
@@ -108,7 +116,7 @@ export function buildChinchiroTurnKey(input: {
 
 export function createChinchiroTurnBannerDescriptor(input: {
   readonly roundNo: number;
-  readonly phase: "PARENT_TURN" | "CHILD_TURNS" | "SETTLED";
+  readonly phase: "CHILD_TURNS" | "PARENT_TURN" | "SETTLED";
   readonly activePlayer:
     | {
         readonly id: string;
@@ -116,14 +124,14 @@ export function createChinchiroTurnBannerDescriptor(input: {
         readonly seatOrder: number;
       }
     | undefined;
-  readonly parentHandLabel?: string;
-  readonly parentHandAccentColor?: string;
+  readonly activeChildIndex?: number;
+  readonly confirmedHands?: readonly TurnBannerConfirmedHand[];
 }): TurnBannerDescriptor | null {
   if (input.phase === "SETTLED" || !input.activePlayer) {
     return null;
   }
   const role: ParticipantRole = input.phase === "PARENT_TURN" ? "parent" : "child";
-  const immediate = input.phase === "PARENT_TURN";
+  const immediate = input.phase === "CHILD_TURNS" && input.activeChildIndex === 0;
   const turnKey = buildChinchiroTurnKey({
     roundNo: input.roundNo,
     phase: input.phase,
@@ -137,13 +145,14 @@ export function createChinchiroTurnBannerDescriptor(input: {
     seatOrder: input.activePlayer.seatOrder,
     immediate,
   };
-  if (input.phase === "CHILD_TURNS" && input.parentHandLabel !== undefined) {
+  if (
+    input.phase === "PARENT_TURN" &&
+    input.confirmedHands !== undefined &&
+    input.confirmedHands.length > 0
+  ) {
     return {
       ...base,
-      parentHandLabel: input.parentHandLabel,
-      ...(input.parentHandAccentColor !== undefined
-        ? { parentHandAccentColor: input.parentHandAccentColor }
-        : {}),
+      confirmedHands: input.confirmedHands,
     };
   }
   return base;
@@ -371,18 +380,28 @@ function resolveBannerRoleLabel(banner: Pick<TurnBannerDescriptor, "role" | "rol
   return "";
 }
 
+function resolveTurnBannerHandAnnouncement(
+  banner: Pick<TurnBannerDescriptor, "parentHandLabel" | "parentHandPrefix" | "confirmedHands">,
+): string {
+  if (banner.parentHandLabel) {
+    const handPrefix = banner.parentHandPrefix ?? "親の役";
+    return `${handPrefix} ${banner.parentHandLabel}。`;
+  }
+  if (banner.confirmedHands && banner.confirmedHands.length > 0) {
+    return `子の役 ${banner.confirmedHands.map((entry) => `${entry.displayName} ${entry.handLabel}`).join("・")}。`;
+  }
+  return "";
+}
+
 export function formatTurnBannerAccessibilityLabel(
   banner: Pick<
     TurnBannerDescriptor,
-    "role" | "roleLabel" | "displayName" | "parentHandLabel" | "parentHandPrefix"
+    "role" | "roleLabel" | "displayName" | "parentHandLabel" | "parentHandPrefix" | "confirmedHands"
   >,
   resolvedGuide: string,
 ): string {
   const roleLabel = resolveBannerRoleLabel(banner);
-  const handPrefix = banner.parentHandPrefix ?? "親の役";
-  const handAnnouncement = banner.parentHandLabel
-    ? `${handPrefix} ${banner.parentHandLabel}。`
-    : "";
+  const handAnnouncement = resolveTurnBannerHandAnnouncement(banner);
   const playerPart =
     roleLabel.length > 0 ? `${roleLabel} ${banner.displayName}` : banner.displayName;
   return `NEXT PLAYER ${playerPart}。${handAnnouncement}${resolvedGuide}`;
