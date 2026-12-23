@@ -33,7 +33,12 @@ interface ChinchiroSettingsModalProps {
   readonly showVitaControl: boolean;
   readonly readOnly?: boolean;
   readonly busy?: boolean;
-  readonly timingPhase: "before_start" | "in_round" | "between_rounds" | "other_game";
+  readonly timingPhase:
+    | "before_start"
+    | "in_round"
+    | "between_rounds"
+    | "other_game"
+    | "casual_next_roll";
   readonly applyFromRoundNo: number;
   readonly currentRoundNo?: number | null;
   readonly onSave: (settings: ChinchiroMatchSettings) => Promise<boolean> | boolean;

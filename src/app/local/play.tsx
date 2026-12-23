@@ -27,6 +27,7 @@ import { ChinchiroSettingsEntryButton } from "@/features/session/ChinchiroSettin
 import { ChinchiroSettingsModal } from "@/features/session/ChinchiroSettingsModal";
 import { confirmFinishSession } from "@/features/session/confirmFinishSession";
 import { GameSwitcherModal } from "@/features/session/GameSwitcherModal";
+import { LocalCasualPlayView } from "@/features/session/LocalCasualPlayView";
 import { ActiveGameStageSection, MemberRosterSection } from "@/features/session/LocalPlaySections";
 import { useLocalSession } from "@/features/session/LocalSessionContext";
 import { extractLocalChinchiroSettings } from "@/features/session/localChinchiroSettings";
@@ -288,6 +289,7 @@ export default function LocalPlayScreen() {
     updateConfirmedChildBet,
     skipBetPhaseWithDefault,
     applyRoll,
+    restartCasualMatch,
     applyBlackjackAction,
     switchGame,
     setPresentationFrequency,
@@ -296,9 +298,11 @@ export default function LocalPlayScreen() {
     continueWithShortageSpectators,
     addChips,
     finishSession,
+    resetSession,
   } = useLocalSession();
   const {
     session,
+    casualMatch,
     betPhase,
     activeRound,
     activeCycleNo,
@@ -316,6 +320,23 @@ export default function LocalPlayScreen() {
     e2eRngBinding && session && e2eRngBinding.sessionId === session.id
       ? e2eRngBinding.rng
       : undefined;
+
+  if (casualMatch !== null) {
+    return (
+      <LocalCasualPlayView
+        casualMatch={casualMatch}
+        config={config}
+        onApplyRoll={applyRoll}
+        onRestartMatch={restartCasualMatch}
+        onChangePresentationFrequency={setPresentationFrequency}
+        onUpdateChinchiroSettings={updateChinchiroSettings}
+        onFinishToHome={() => {
+          resetSession();
+          router.replace("/");
+        }}
+      />
+    );
+  }
 
   if (session?.status !== "playing") {
     return (

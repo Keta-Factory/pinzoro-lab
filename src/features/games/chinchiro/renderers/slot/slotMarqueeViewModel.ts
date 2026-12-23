@@ -4,7 +4,7 @@ import { detectTenpaiPair } from "@/domain/games/chinchiro/slotMotion";
 import type { SlotSpinState } from "@/domain/games/chinchiro/slotSession";
 import type { TurnBannerDescriptor } from "@/domain/games/chinchiro/turnBanner";
 import { resolvePlayerColorBySeatIndex } from "@/domain/session/playerColors";
-import { formatHandLabel } from "@/features/games/chinchiro/handLabel";
+import { formatCasualHandLabel, formatHandLabel } from "@/features/games/chinchiro/handLabel";
 import type { MarqueeDisplayMode } from "@/features/games/chinchiro/renderers/slot/drawSlotCabinetSkia";
 
 export interface SlotMarqueePresentation {
@@ -31,7 +31,24 @@ function formatHandMultiplierHeadline(hand: ChinchiroHand): string {
   }
 }
 
-function formatHandEyebrow(hand: ChinchiroHand): string {
+function formatCasualHandHeadline(hand: ChinchiroHand): string {
+  switch (hand.kind) {
+    case "PINZORO":
+      return "PINZORO";
+    case "ARASHI":
+      return `TRIPLE ${hand.value}`;
+    case "SHIGORO":
+      return "SHIGORO";
+    case "POINT":
+      return `POINT ${hand.value}`;
+    case "HIFUMI":
+      return "HIFUMI";
+    case "MENASHI":
+      return "—";
+  }
+}
+
+function formatHandEyebrow(hand: ChinchiroHand, hideMultipliers: boolean): string {
   switch (hand.kind) {
     case "PINZORO":
       return "✦ ROYAL PINZORO ✦";
@@ -42,22 +59,40 @@ function formatHandEyebrow(hand: ChinchiroHand): string {
     case "POINT":
       return `✦ POINT ${hand.value} ✦`;
     case "HIFUMI":
-      return "✦ HIFUMI · DOUBLE LOSS ✦";
+      return hideMultipliers ? "✦ HIFUMI · INSTANT LOSE ✦" : "✦ HIFUMI · DOUBLE LOSS ✦";
     case "MENASHI":
       return "✦ NO HAND ✦";
   }
 }
 
-function resolveCompletedMarquee(hand: ChinchiroHand, disabled: boolean): SlotMarqueePresentation {
+function resolveCompletedMarquee(
+  hand: ChinchiroHand,
+  disabled: boolean,
+  hideMultipliers: boolean,
+): SlotMarqueePresentation {
   const microLabel = disabled ? "ROYAL SALON" : "◀ LEVER ON";
-  const headline = formatHandMultiplierHeadline(hand);
+  const headline = hideMultipliers
+    ? formatCasualHandHeadline(hand)
+    : formatHandMultiplierHeadline(hand);
   if (hand.kind === "PINZORO") {
     return { mode: "pinzoro", eyebrow: "✦ ROYAL PINZORO ✦", headline, microLabel };
   }
-  return { mode: "result", eyebrow: formatHandEyebrow(hand), headline, microLabel };
+  return {
+    mode: "result",
+    eyebrow: formatHandEyebrow(hand, hideMultipliers),
+    headline,
+    microLabel,
+  };
 }
 
-function resolveVitaHeadline(isAvoid: boolean, expectedMultiplier: 5 | 3 | null): string {
+function resolveVitaHeadline(
+  isAvoid: boolean,
+  expectedMultiplier: 5 | 3 | null,
+  hideMultipliers: boolean,
+): string {
+  if (hideMultipliers) {
+    return isAvoid ? "AVOID" : "JEWEL TIMING";
+  }
   if (expectedMultiplier !== null) return `×${expectedMultiplier}`;
   return isAvoid ? "AVOID −2" : "JEWEL TIMING";
 }
@@ -65,6 +100,7 @@ function resolveVitaHeadline(isAvoid: boolean, expectedMultiplier: 5 | 3 | null)
 function resolveSpinningMarquee(
   state: SlotSpinState,
   suppressDecorative: boolean,
+  hideMultipliers: boolean,
 ): SlotMarqueePresentation {
   const tenpai = detectTenpaiPair(state.stoppedReels);
   if (state.vita.active) {
@@ -72,15 +108,16 @@ function resolveSpinningMarquee(
     return {
       mode: "vita",
       eyebrow: isAvoid ? "✦ AVOID HIFUMI ✦" : "✦ VITA CHANCE ✦",
-      headline: resolveVitaHeadline(isAvoid, tenpai?.expectedMultiplier ?? null),
+      headline: resolveVitaHeadline(isAvoid, tenpai?.expectedMultiplier ?? null, hideMultipliers),
       microLabel: "◈ VITA ZONE ACTIVE",
     };
   }
   if (!suppressDecorative && tenpai !== null) {
+    const casualTenpaiHeadline = tenpai.reach === "PINZORO" ? "PINZORO" : "ARASHI";
     return {
       mode: "tenpai",
       eyebrow: tenpai.reach === "PINZORO" ? "✦ ROYAL LOCK ✦" : "✦ HAND LOCKED ✦",
-      headline: `×${tenpai.expectedMultiplier}`,
+      headline: hideMultipliers ? casualTenpaiHeadline : `×${tenpai.expectedMultiplier}`,
       microLabel: "✦ PAIR LOCKED",
     };
   }
@@ -97,12 +134,13 @@ export function resolveSlotMarqueePresentation(
   disabled: boolean,
   isResultCommitted = true,
   suppressDecorative = false,
+  hideMultipliers = false,
 ): SlotMarqueePresentation {
   if (isResultCommitted && state.phase === "completed" && state.finalHand !== null) {
-    return resolveCompletedMarquee(state.finalHand, disabled);
+    return resolveCompletedMarquee(state.finalHand, disabled, hideMultipliers);
   }
   if (state.phase === "spinning") {
-    return resolveSpinningMarquee(state, suppressDecorative);
+    return resolveSpinningMarquee(state, suppressDecorative, hideMultipliers);
   }
   return {
     mode: "signature",
@@ -162,6 +200,8 @@ export function resolveSlotTopPillMeta(
   return {
     playerColor,
     isParent: turnBanner?.role === "parent",
+    role: turnBanner?.role ?? null,
+    roleLabel: turnBanner?.roleLabel,
     text,
     hasTopPill: text.length > 0 || playerColor !== null,
   };
@@ -170,8 +210,13 @@ export function resolveSlotTopPillMeta(
 export function formatFinalHandAnnouncement(
   spinState: SlotSpinState,
   isResultCommitted: boolean,
+  hideMultipliers = false,
 ): string {
-  return isResultCommitted && spinState.phase === "completed" && spinState.finalHand !== null
-    ? `確定結果：${formatHandLabel(spinState.finalHand)}`
-    : "";
+  if (!isResultCommitted || spinState.phase !== "completed" || spinState.finalHand === null) {
+    return "";
+  }
+  const label = hideMultipliers
+    ? formatCasualHandLabel(spinState.finalHand)
+    : formatHandLabel(spinState.finalHand);
+  return `確定結果：${label}`;
 }

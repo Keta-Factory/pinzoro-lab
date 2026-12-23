@@ -18,6 +18,7 @@ interface LocalSessionContextValue {
   updateConfirmedChildBet(childId: string, roundIndex: number, amount: number): void;
   skipBetPhaseWithDefault(): void;
   applyRoll(dice: DiceRoll): void;
+  restartCasualMatch(): void;
   applyBlackjackAction(action: BlackjackAction): void;
   switchGame(gameType: GameType): void;
   setPresentationFrequency(presentationFrequency: PresentationFrequency): void;
@@ -46,6 +47,7 @@ export function LocalSessionProvider({ children }: { readonly children: ReactNod
         dispatch({ type: "UPDATE_CONFIRMED_CHILD_BET", childId, roundIndex, amount }),
       skipBetPhaseWithDefault: () => dispatch({ type: "SKIP_BET_PHASE_WITH_DEFAULT" }),
       applyRoll: (dice) => dispatch({ type: "APPLY_ROLL", dice }),
+      restartCasualMatch: () => dispatch({ type: "RESTART_CASUAL_MATCH" }),
       applyBlackjackAction: (action) => dispatch({ type: "APPLY_BLACKJACK_ACTION", action }),
       switchGame: (gameType) => dispatch({ type: "SWITCH_GAME", gameType }),
       setPresentationFrequency: (presentationFrequency) =>

@@ -4,6 +4,7 @@ import {
   type BlackjackAction,
   createBlackjackRound,
 } from "@/domain/games/blackjack/roundState";
+import type { CasualChinchiroState, ChinchiroPlayMode } from "@/domain/games/chinchiro/casualRules";
 import {
   type ChinchiroHandRateSetting,
   type ChinchiroMatchSettings,
@@ -16,13 +17,7 @@ import {
 } from "@/domain/games/chinchiro/presentationFrequency.data";
 import { applyRollToRound, createChinchiroRound } from "@/domain/games/chinchiro/roundState";
 import type { DiceRoll } from "@/domain/games/chinchiro/rules";
-import {
-  mergeShortageSpectatorIds,
-  planNextRound,
-  pruneShortageSpectatorIds,
-  type RoundLineup,
-  type RoundPlanResult,
-} from "@/domain/session/participation";
+import { mergeShortageSpectatorIds } from "@/domain/session/participation";
 import {
   addChipsToParticipant,
   createSession,
@@ -40,14 +35,28 @@ import {
   updateConfirmedChildBetInPhase,
 } from "@/features/session/localBetPhase";
 import {
+  createCasualMatchFromNames,
+  isCasualChinchiroConfig,
+  reduceCasualRestart,
+  reduceCasualRoll,
+} from "@/features/session/localCasualSession";
+import {
   applyLocalChinchiroSettingsUpdate,
   extractLocalChinchiroSettings,
 } from "@/features/session/localChinchiroSettings";
+import {
+  type LocalRoundBlock,
+  planSessionRound,
+  syncShortageSpectatorIds,
+  toRoundBlock,
+} from "@/features/session/localSessionPlanning";
 
 export type { LocalBetPhase } from "@/features/session/localBetPhase";
+export type { LocalRoundBlock } from "@/features/session/localSessionPlanning";
 
 export interface LocalSessionConfig {
   readonly gameType: GameType;
+  readonly chinchiroPlayMode?: ChinchiroPlayMode;
   readonly initialChips: number;
   readonly baseBet: number;
   readonly maxRolls: number;
@@ -57,21 +66,6 @@ export interface LocalSessionConfig {
   readonly chinchiroRates?: ChinchiroHandRateSetting;
   readonly vitaFrequency?: VitaFrequencyPreset;
 }
-
-export type LocalRoundBlock =
-  | {
-      readonly reason: "insufficient_players";
-      readonly eligibleParticipantIds: readonly string[];
-      readonly spectatingParticipantIds: readonly string[];
-    }
-  | {
-      readonly reason: "fixed_bet_shortage";
-      readonly continuationLineup: RoundLineup | null;
-      readonly shortageParticipantIds: readonly string[];
-      readonly requiredBet: number;
-      readonly eligibleParticipantIds: readonly string[];
-      readonly spectatingParticipantIds: readonly string[];
-    };
 
 interface LocalResumeSnapshot {
   readonly betPhase: LocalBetPhase | null;
@@ -85,6 +79,7 @@ interface LocalResumeSnapshot {
 export interface LocalSessionStoreState {
   readonly config: LocalSessionConfig;
   readonly session: SessionState | null;
+  readonly casualMatch: CasualChinchiroState | null;
   readonly betPhase: LocalBetPhase | null;
   readonly activeRound: ActiveRound | null;
   readonly activeCycleNo: number | null;
@@ -115,6 +110,7 @@ export type LocalSessionAction =
     }
   | { readonly type: "SKIP_BET_PHASE_WITH_DEFAULT" }
   | { readonly type: "APPLY_ROLL"; readonly dice: DiceRoll }
+  | { readonly type: "RESTART_CASUAL_MATCH" }
   | { readonly type: "APPLY_BLACKJACK_ACTION"; readonly action: BlackjackAction }
   | { readonly type: "SWITCH_GAME"; readonly gameType: GameType }
   | {
@@ -132,6 +128,7 @@ export type LocalSessionAction =
 export const INITIAL_LOCAL_SESSION_STATE: LocalSessionStoreState = {
   config: {
     gameType: "chinchiro",
+    chinchiroPlayMode: "standard",
     initialChips: 1000,
     baseBet: 100,
     maxRolls: 3,
@@ -142,6 +139,7 @@ export const INITIAL_LOCAL_SESSION_STATE: LocalSessionStoreState = {
     vitaFrequency: "normal",
   },
   session: null,
+  casualMatch: null,
   betPhase: null,
   activeRound: null,
   activeCycleNo: null,
@@ -151,60 +149,6 @@ export const INITIAL_LOCAL_SESSION_STATE: LocalSessionStoreState = {
   resumeSnapshot: null,
   summary: [],
 };
-
-function toRoundBlock(plan: Extract<RoundPlanResult, { status: "blocked" }>): LocalRoundBlock {
-  if (plan.reason === "insufficient_players") {
-    return {
-      reason: "insufficient_players",
-      eligibleParticipantIds: plan.eligibleParticipantIds,
-      spectatingParticipantIds: plan.spectatingParticipantIds,
-    };
-  }
-  return {
-    reason: "fixed_bet_shortage",
-    continuationLineup: plan.continuationLineup,
-    shortageParticipantIds: plan.shortageParticipantIds,
-    requiredBet: plan.requiredBet,
-    eligibleParticipantIds: plan.eligibleParticipantIds,
-    spectatingParticipantIds: plan.spectatingParticipantIds,
-  };
-}
-
-function syncShortageSpectatorIds(
-  session: SessionState,
-  config: LocalSessionConfig,
-  shortageSpectatorIds: readonly string[],
-): readonly string[] {
-  if (config.gameType !== "blackjack") {
-    return [];
-  }
-  return pruneShortageSpectatorIds({
-    participants: session.participants,
-    baseBet: config.baseBet,
-    acknowledgedIds: shortageSpectatorIds,
-  });
-}
-
-function planSessionRound(
-  session: SessionState,
-  config: LocalSessionConfig,
-  shortageSpectatorIds: readonly string[],
-): RoundPlanResult {
-  const lastRoundRecord = session.rounds[session.rounds.length - 1] ?? null;
-  const betMode = config.gameType === "blackjack" ? "fixed" : "custom";
-  return planNextRound({
-    participants: session.participants,
-    lastRound: lastRoundRecord
-      ? {
-          parentParticipantId: lastRoundRecord.parentParticipantId,
-          cycleNo: lastRoundRecord.cycleNo,
-        }
-      : null,
-    betMode,
-    baseBet: config.baseBet,
-    acknowledgedShortageSpectatorIds: betMode === "fixed" ? shortageSpectatorIds : [],
-  });
-}
 
 function startRoundForSession(
   session: SessionState,
@@ -605,20 +549,32 @@ export function localSessionReducer(
 ): LocalSessionStoreState {
   switch (action.type) {
     case "START_SESSION": {
+      if (isCasualChinchiroConfig(action.config)) {
+        return {
+          ...INITIAL_LOCAL_SESSION_STATE,
+          config: { ...action.config, chinchiroPlayMode: "casual" },
+          casualMatch: createCasualMatchFromNames(action.playerNames),
+        };
+      }
       const players = action.playerNames.map((name, index) => ({
         id: `local-${index + 1}`,
         userId: null,
         displayName: name.trim() || `PLAYER ${index + 1}`,
       }));
+      const normalizedConfig: LocalSessionConfig = {
+        ...action.config,
+        chinchiroPlayMode: "standard",
+      };
       const baseSession = createSession({
         id: `local-session-${Date.now()}`,
         mode: "local",
-        initialChips: action.config.initialChips,
+        initialChips: normalizedConfig.initialChips,
         players,
       });
       return {
-        config: action.config,
-        ...startRoundForSession(baseSession, action.config, []),
+        config: normalizedConfig,
+        casualMatch: null,
+        ...startRoundForSession(baseSession, normalizedConfig, []),
         resumeSnapshot: null,
         summary: [],
       };
@@ -634,12 +590,24 @@ export function localSessionReducer(
       return reduceSkipBetPhaseWithDefault(state);
 
     case "APPLY_ROLL":
+      if (state.casualMatch !== null) {
+        return { ...state, casualMatch: reduceCasualRoll(state.casualMatch, action.dice) };
+      }
       return reduceApplyRoll(state, action.dice);
+
+    case "RESTART_CASUAL_MATCH":
+      if (state.casualMatch === null) {
+        return state;
+      }
+      return { ...state, casualMatch: reduceCasualRestart(state.casualMatch) };
 
     case "APPLY_BLACKJACK_ACTION":
       return reduceApplyBlackjackAction(state, action.action);
 
     case "SWITCH_GAME":
+      if (state.casualMatch !== null) {
+        return state;
+      }
       return reduceSwitchGame(state, action.gameType);
 
     case "SET_PRESENTATION_FREQUENCY":

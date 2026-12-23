@@ -3,8 +3,11 @@ import {
   createInitialSlotSpinState,
   transitionSlotSpin,
 } from "@/domain/games/chinchiro/slotSession";
+import { createCasualChinchiroTurnBannerDescriptor } from "@/domain/games/chinchiro/turnBanner";
 import {
+  formatFinalHandAnnouncement,
   resolveSlotMarqueePresentation,
+  resolveSlotTopPillMeta,
   shouldPlayTenpaiFeedback,
   shouldSuppressSlotDecorative,
 } from "@/features/games/chinchiro/renderers/slot/slotMarqueeViewModel";
@@ -89,5 +92,65 @@ describe("slot marquee and decorative suppression for presentationFrequency", ()
     expect(shouldSuppressSlotDecorative(afterSecond, "none")).toBe(false);
     expect(shouldPlayTenpaiFeedback(afterFirst, afterSecond, false)).toBe(true);
     expect(shouldSuppressSlotDecorative(createInitialSlotSpinState(), "none")).toBe(true);
+  });
+
+  it("hideMultipliers=true のときはマーキー見出し・HIFUMI表記・確定読み上げから倍率を除外する", () => {
+    const runPredetermined = (
+      dice: readonly [1 | 2 | 3 | 4 | 5 | 6, 1 | 2 | 3 | 4 | 5 | 6, 1 | 2 | 3 | 4 | 5 | 6],
+    ) => {
+      const noFreezeRng = () => 0.99;
+      let state = transitionSlotSpin(
+        createInitialSlotSpinState(),
+        { type: "SPIN_START", predeterminedDice: dice },
+        { allowVita: false, presentationFrequency: "normal" },
+        noFreezeRng,
+        noFreezeRng,
+      ).state;
+      for (const reelIndex of [0, 1, 2] as const) {
+        state = transitionSlotSpin(
+          state,
+          { type: "REEL_STOP", reelIndex },
+          { allowVita: false, presentationFrequency: "normal" },
+          noFreezeRng,
+          noFreezeRng,
+        ).state;
+      }
+      return state;
+    };
+
+    const shigoro = runPredetermined([4, 5, 6]);
+    const hifumi = runPredetermined([1, 2, 3]);
+    const pinzoro = runPredetermined([1, 1, 1]);
+
+    expect(resolveSlotMarqueePresentation(shigoro, false, true, false, true).headline).toBe(
+      "SHIGORO",
+    );
+    expect(resolveSlotMarqueePresentation(hifumi, false, true, false, true)).toMatchObject({
+      eyebrow: "✦ HIFUMI · INSTANT LOSE ✦",
+      headline: "HIFUMI",
+    });
+    expect(resolveSlotMarqueePresentation(pinzoro, false, true, false, true).headline).toBe(
+      "PINZORO",
+    );
+    expect(formatFinalHandAnnouncement(shigoro, true, true)).toBe("確定結果：シゴロ");
+    expect(formatFinalHandAnnouncement(hifumi, true, true)).toBe("確定結果：ヒフミ");
+    expect(formatFinalHandAnnouncement(pinzoro, true, true)).toBe("確定結果：ピンゾロ");
+    expect(formatFinalHandAnnouncement(shigoro, true, false)).toBe("確定結果：シゴロ（2倍）");
+  });
+
+  it("resolveSlotTopPillMeta はお気軽モードの role: null と roleLabel を親扱いせず返す", () => {
+    const banner = createCasualChinchiroTurnBannerDescriptor({
+      matchNumber: 1,
+      turnSequence: 0,
+      activePlayer: { id: "local-1", displayName: "PLAYER 1", seatOrder: 0 },
+      roleLabel: "先手",
+      immediate: true,
+    });
+    const meta = resolveSlotTopPillMeta(banner, "PLAYER 1", undefined, undefined);
+    expect(meta.isParent).toBe(false);
+    expect(meta.role).toBeNull();
+    expect(meta.roleLabel).toBe("先手");
+    expect(meta.text).toBe("PLAYER 1");
+    expect(meta.hasTopPill).toBe(true);
   });
 });

@@ -17,6 +17,23 @@ export function formatHandLabel(hand: ChinchiroHand): string {
   }
 }
 
+export function formatCasualHandLabel(hand: ChinchiroHand): string {
+  switch (hand.kind) {
+    case "PINZORO":
+      return "ピンゾロ";
+    case "ARASHI":
+      return `${hand.value}のアラシ`;
+    case "SHIGORO":
+      return "シゴロ";
+    case "POINT":
+      return `${hand.value}の目`;
+    case "MENASHI":
+      return "目なし";
+    case "HIFUMI":
+      return "ヒフミ";
+  }
+}
+
 export function getHandAccentColor(hand: ChinchiroHand): string {
   switch (hand.kind) {
     case "PINZORO":

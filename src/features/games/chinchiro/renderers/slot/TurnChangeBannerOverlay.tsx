@@ -40,7 +40,12 @@ function TurnBannerContent({
     <View style={styles.bandBody}>
       <Text style={[styles.eyebrowText, { color: playerColor.onSolidMuted }]}>NEXT PLAYER</Text>
 
-      <PlayerRoleBadge color={playerColor} playerRole={banner.role} size="md" />
+      <PlayerRoleBadge
+        color={playerColor}
+        label={banner.roleLabel}
+        playerRole={banner.role}
+        size="md"
+      />
 
       <Text
         adjustsFontSizeToFit
@@ -65,7 +70,7 @@ function TurnBannerContent({
               },
             ]}
           >
-            親：{banner.parentHandLabel}
+            {banner.parentHandPrefix ?? "親"}：{banner.parentHandLabel}
           </Text>
         </View>
       ) : null}
