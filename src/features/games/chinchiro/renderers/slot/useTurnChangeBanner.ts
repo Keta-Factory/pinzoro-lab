@@ -65,8 +65,10 @@ export function useTurnChangeBanner({
   const playerId = descriptor?.playerId;
   const displayName = descriptor?.displayName;
   const role = descriptor?.role;
+  const roleLabel = descriptor?.roleLabel;
   const seatOrder = descriptor?.seatOrder;
   const parentHandLabel = descriptor?.parentHandLabel;
+  const parentHandPrefix = descriptor?.parentHandPrefix;
   const parentHandAccentColor = descriptor?.parentHandAccentColor;
   const immediate = descriptor?.immediate;
 
@@ -86,8 +88,10 @@ export function useTurnChangeBanner({
       playerId,
       displayName,
       role,
+      ...(roleLabel !== undefined ? { roleLabel } : {}),
       seatOrder,
       ...(parentHandLabel !== undefined ? { parentHandLabel } : {}),
+      ...(parentHandPrefix !== undefined ? { parentHandPrefix } : {}),
       ...(parentHandAccentColor !== undefined ? { parentHandAccentColor } : {}),
       immediate,
     };
@@ -96,8 +100,10 @@ export function useTurnChangeBanner({
     playerId,
     displayName,
     role,
+    roleLabel,
     seatOrder,
     parentHandLabel,
+    parentHandPrefix,
     parentHandAccentColor,
     immediate,
   ]);

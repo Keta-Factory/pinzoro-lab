@@ -8,8 +8,9 @@ import {
 } from "@/domain/session/playerColors.data";
 
 interface PlayerRoleBadgeProps {
-  readonly playerRole: ParticipantRole;
+  readonly playerRole: ParticipantRole | null;
   readonly color: PlayerColorToken;
+  readonly label?: string;
   readonly size?: "xs" | "sm" | "md";
 }
 
@@ -26,7 +27,7 @@ function resolveBadgeSizeStyle(size: "xs" | "sm" | "md") {
   return { pill: styles.pillSm, text: styles.textSm };
 }
 
-export function PlayerRoleBadge({ playerRole, color, size = "sm" }: PlayerRoleBadgeProps) {
+export function PlayerRoleBadge({ playerRole, color, label, size = "sm" }: PlayerRoleBadgeProps) {
   const rawId = useId();
   const gradientId = `parent-gold-badge-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const { pill, text } = resolveBadgeSizeStyle(size);
@@ -53,11 +54,16 @@ export function PlayerRoleBadge({ playerRole, color, size = "sm" }: PlayerRoleBa
           </Svg>
           <View pointerEvents="none" style={styles.parentTopSpecular} />
           <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.parentText, text]}>
-            {PARENT_GOLD_DECORATION.roleLabel}
+            {label ?? PARENT_GOLD_DECORATION.roleLabel}
           </Text>
         </View>
       </View>
     );
+  }
+
+  const resolvedLabel = label ?? (playerRole === "child" ? "子" : null);
+  if (!resolvedLabel) {
+    return null;
   }
 
   return (
@@ -72,7 +78,7 @@ export function PlayerRoleBadge({ playerRole, color, size = "sm" }: PlayerRoleBa
         maxFontSizeMultiplier={maxFontSizeMultiplier}
         style={[styles.childText, text, { color: color.onSolid }]}
       >
-        子
+        {resolvedLabel}
       </Text>
     </View>
   );

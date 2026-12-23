@@ -85,6 +85,7 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
     turnBannerGuideText,
     turnBannerWaitingForOthers,
     turnBannerWaitingGuideText,
+    hideMultipliers = false,
     onTurnBannerDismiss,
   } = props;
   const reducedMotion = useReducedMotion();
@@ -207,15 +208,27 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
         disabled || turnBannerOverlay.isInputLocked,
         isResultDisplayed,
         suppressDecorative,
+        hideMultipliers,
       ),
-    [disabled, isResultDisplayed, spinState, suppressDecorative, turnBannerOverlay.isInputLocked],
+    [
+      disabled,
+      hideMultipliers,
+      isResultDisplayed,
+      spinState,
+      suppressDecorative,
+      turnBannerOverlay.isInputLocked,
+    ],
   );
   const topPill = useMemo(
     () => resolveSlotTopPillMeta(turnBanner, playerName, remainingRolls, tableLabel),
     [playerName, remainingRolls, tableLabel, turnBanner],
   );
   const isVitaPresentationActive = isSpinning && spinState.vita.active;
-  const finalHandAnnouncement = formatFinalHandAnnouncement(spinState, isResultCommitted);
+  const finalHandAnnouncement = formatFinalHandAnnouncement(
+    spinState,
+    isResultCommitted,
+    hideMultipliers,
+  );
 
   useEffect(() => {
     if (!isMounted()) return;
@@ -601,6 +614,8 @@ export function SlotMachineRenderer(props: ChinchiroRendererProps) {
         isVitaPresentationActive={isVitaPresentationActive}
         playerColor={topPill.playerColor}
         rect={SLOT_LAYOUT.topPill}
+        role={topPill.role}
+        roleLabel={topPill.roleLabel}
         text={topPill.text}
       />
 

@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { ChipStackView } from "@/components/ChipStackView";
 import { CASINO_THEME } from "@/components/casino/theme.data";
 import { GAME_CATALOG, getGameCatalogEntry } from "@/domain/games/catalog.data";
+import type { ChinchiroPlayMode } from "@/domain/games/chinchiro/casualRules";
 import {
   type ChinchiroMatchSettings,
   DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
@@ -38,6 +39,47 @@ interface LocalSetupFormProps {
   readonly onBack: () => void;
 }
 
+function ChinchiroPlayModeSection({
+  isCasual,
+  onChange,
+}: {
+  readonly isCasual: boolean;
+  readonly onChange: (mode: ChinchiroPlayMode) => void;
+}) {
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>チンチロの遊び方</Text>
+      <View style={styles.optionRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: !isCasual }}
+          onPress={() => onChange("standard")}
+          style={[styles.optionPill, !isCasual && styles.optionPillSelected]}
+        >
+          <Text style={[styles.optionText, !isCasual && styles.optionTextSelected]}>
+            通常モード
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: isCasual }}
+          onPress={() => onChange("casual")}
+          style={[styles.optionPill, isCasual && styles.optionPillSelected]}
+        >
+          <Text style={[styles.optionText, isCasual && styles.optionTextSelected]}>
+            お気軽モード
+          </Text>
+        </Pressable>
+      </View>
+      <Text style={styles.helperText}>
+        {isCasual
+          ? "BET・チップ・親子なし。勝ち抜けと最終対決でサッと決着（履歴保存なし）"
+          : "親・子あり。チップを賭けて精算する本格チンチロ"}
+      </Text>
+    </View>
+  );
+}
+
 export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFormProps) {
   const [nextId, setNextId] = useState(4);
   const [players, setPlayers] = useState<PlayerDraft[]>([
@@ -46,6 +88,11 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
     { id: "draft-3", name: "PLAYER 3" },
   ]);
   const [gameType, setGameType] = useState<GameType>(defaultConfig.gameType);
+  const [chinchiroPlayMode, setChinchiroPlayMode] = useState<ChinchiroPlayMode>(
+    defaultConfig.gameType === "chinchiro"
+      ? (defaultConfig.chinchiroPlayMode ?? "standard")
+      : "standard",
+  );
   const [initialChips, setInitialChips] = useState<number>(defaultConfig.initialChips);
   const [baseBet, setBaseBet] = useState<number>(defaultConfig.baseBet);
   const [presentationFrequency, setPresentationFrequency] = useState<PresentationFrequency>(
@@ -57,6 +104,7 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
   }));
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
 
+  const isCasualChinchiro = gameType === "chinchiro" && chinchiroPlayMode === "casual";
   const settingsWarningLevel = getMaxHandRateWarningLevel(chinchiroSettings.handRates);
   const settingsWarningMeta = CHINCHIRO_RATE_WARNING_META[settingsWarningLevel];
   const effectiveRates = getEffectiveHandRatePercents(chinchiroSettings.handRates);
@@ -80,6 +128,7 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
       players.map((p) => p.name),
       {
         gameType,
+        chinchiroPlayMode: gameType === "chinchiro" ? chinchiroPlayMode : "standard",
         initialChips,
         baseBet,
         maxRolls: defaultConfig.maxRolls,
@@ -111,7 +160,9 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>最初のゲーム（途中切替OK）</Text>
+        <Text style={styles.sectionTitle}>
+          {isCasualChinchiro ? "ゲーム選択" : "最初のゲーム（途中切替OK）"}
+        </Text>
         <View style={styles.optionRow}>
           {GAME_CATALOG.map((game) => (
             <Pressable
@@ -125,8 +176,16 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
             </Pressable>
           ))}
         </View>
-        <Text style={styles.helperText}>{selectedGame.description}</Text>
+        <Text style={styles.helperText}>
+          {isCasualChinchiro
+            ? "6×6×6のサイコロ抽選。勝ち抜け＆最終対決の1投勝負（チップ・倍率なし）。"
+            : selectedGame.description}
+        </Text>
       </View>
+
+      {gameType === "chinchiro" && (
+        <ChinchiroPlayModeSection isCasual={isCasualChinchiro} onChange={setChinchiroPlayMode} />
+      )}
 
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
@@ -148,7 +207,12 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
               style={styles.input}
             />
             {players.length > MIN_PLAYERS && (
-              <Pressable onPress={() => removePlayer(player.id)} style={styles.removeButton}>
+              <Pressable
+                accessibilityLabel={`${player.name || `PLAYER ${index + 1}`}を削除`}
+                accessibilityRole="button"
+                onPress={() => removePlayer(player.id)}
+                style={styles.removeButton}
+              >
                 <Text style={styles.removeText}>✕</Text>
               </Pressable>
             )}
@@ -156,47 +220,54 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
         ))}
       </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>初期持ちチップ</Text>
-        <View style={styles.optionRow}>
-          {INITIAL_CHIP_OPTIONS.map((amount) => (
-            <Pressable
-              key={amount}
-              onPress={() => setInitialChips(amount)}
-              style={[styles.optionPill, initialChips === amount && styles.optionPillSelected]}
-            >
-              <Text
-                style={[styles.optionText, initialChips === amount && styles.optionTextSelected]}
-              >
-                {amount.toLocaleString("en-US")}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        <ChipStackView amount={initialChips} compact />
-      </View>
+      {!isCasualChinchiro && (
+        <>
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>初期持ちチップ</Text>
+            <View style={styles.optionRow}>
+              {INITIAL_CHIP_OPTIONS.map((amount) => (
+                <Pressable
+                  key={amount}
+                  onPress={() => setInitialChips(amount)}
+                  style={[styles.optionPill, initialChips === amount && styles.optionPillSelected]}
+                >
+                  <Text
+                    style={[
+                      styles.optionText,
+                      initialChips === amount && styles.optionTextSelected,
+                    ]}
+                  >
+                    {amount.toLocaleString("en-US")}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <ChipStackView amount={initialChips} compact />
+          </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>1局のデフォルトBET</Text>
-        <View style={styles.optionRow}>
-          {BASE_BET_OPTIONS.map((bet) => (
-            <Pressable
-              key={bet}
-              onPress={() => setBaseBet(bet)}
-              style={[styles.optionPill, baseBet === bet && styles.optionPillSelected]}
-            >
-              <Text style={[styles.optionText, baseBet === bet && styles.optionTextSelected]}>
-                {bet}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>1局のデフォルトBET</Text>
+            <View style={styles.optionRow}>
+              {BASE_BET_OPTIONS.map((bet) => (
+                <Pressable
+                  key={bet}
+                  onPress={() => setBaseBet(bet)}
+                  style={[styles.optionPill, baseBet === bet && styles.optionPillSelected]}
+                >
+                  <Text style={[styles.optionText, baseBet === bet && styles.optionTextSelected]}>
+                    {bet}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            {gameType === "chinchiro" && (
+              <Text style={styles.helperText}>
+                各局ごとにプリセットや自由入力で個別BETを調整できます
               </Text>
-            </Pressable>
-          ))}
-        </View>
-        {gameType === "chinchiro" && (
-          <Text style={styles.helperText}>
-            各局ごとにプリセットや自由入力で個別BETを調整できます
-          </Text>
-        )}
-      </View>
+            )}
+          </View>
+        </>
+      )}
 
       {gameType === "chinchiro" && (
         <>
@@ -236,14 +307,18 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
         onPress={handleStart}
         style={({ pressed }) => [styles.startButton, pressed && styles.startButtonPressed]}
       >
-        <Text style={styles.startButtonText}>テーブルを開く（{selectedGame.shortLabel}）</Text>
+        <Text style={styles.startButtonText}>
+          {isCasualChinchiro
+            ? "テーブルを開く（お気軽チンチロ）"
+            : `テーブルを開く（${selectedGame.shortLabel}）`}
+        </Text>
       </Pressable>
 
       <ChinchiroSettingsModal
         visible={settingsModalOpen}
         savedSettings={chinchiroSettings}
         showVitaControl
-        timingPhase="before_start"
+        timingPhase={isCasualChinchiro ? "casual_before_start" : "before_start"}
         applyFromRoundNo={1}
         onSave={(next) => {
           setChinchiroSettings(next);

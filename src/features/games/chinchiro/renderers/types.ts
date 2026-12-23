@@ -36,6 +36,7 @@ interface ChinchiroRendererBaseProps {
   readonly turnBannerGuideText?: string;
   readonly turnBannerWaitingForOthers?: boolean;
   readonly turnBannerWaitingGuideText?: string;
+  readonly hideMultipliers?: boolean;
   readonly onTurnBannerDismiss?: (turnKey: string) => void;
 }
 

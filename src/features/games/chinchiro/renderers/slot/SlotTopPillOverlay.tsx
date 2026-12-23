@@ -1,7 +1,11 @@
 import { StyleSheet, Text, View } from "react-native";
 import { PlayerRoleBadge } from "@/components/PlayerColorBadge";
 import type { SlotRect } from "@/domain/games/chinchiro/slotMotion.data";
-import { PARENT_GOLD_DECORATION, type PlayerColorToken } from "@/domain/session/playerColors.data";
+import {
+  PARENT_GOLD_DECORATION,
+  type ParticipantRole,
+  type PlayerColorToken,
+} from "@/domain/session/playerColors.data";
 
 interface SlotTopPillOverlayProps {
   readonly rect: SlotRect;
@@ -9,6 +13,8 @@ interface SlotTopPillOverlayProps {
   readonly text: string;
   readonly playerColor: PlayerColorToken | null;
   readonly isParent: boolean;
+  readonly role?: ParticipantRole | null;
+  readonly roleLabel?: string;
   readonly isVitaPresentationActive: boolean;
 }
 
@@ -18,6 +24,8 @@ export function SlotTopPillOverlay({
   text,
   playerColor,
   isParent,
+  role,
+  roleLabel,
   isVitaPresentationActive,
 }: SlotTopPillOverlayProps) {
   if (text.length === 0 && playerColor === null) {
@@ -30,6 +38,8 @@ export function SlotTopPillOverlay({
   const borderWidth = isParent
     ? Math.max(2, Math.round(3 * canvasScale))
     : Math.max(1, Math.round(1.5 * canvasScale));
+  const fallbackRole: ParticipantRole = isParent ? "parent" : "child";
+  const resolvedRole: ParticipantRole | null = role !== undefined ? role : fallbackRole;
 
   return (
     <View
@@ -52,7 +62,12 @@ export function SlotTopPillOverlay({
       ]}
     >
       {playerColor ? (
-        <PlayerRoleBadge color={playerColor} playerRole={isParent ? "parent" : "child"} size="xs" />
+        <PlayerRoleBadge
+          color={playerColor}
+          label={roleLabel}
+          playerRole={resolvedRole}
+          size="xs"
+        />
       ) : null}
       {text.length > 0 ? (
         <Text

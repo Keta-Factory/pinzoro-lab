@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildChinchiroTurnKey,
   canDismissTurnBanner,
+  createCasualChinchiroTurnBannerDescriptor,
   createChinchiroTurnBannerDescriptor,
   createInitialTurnBannerState,
   formatTurnBannerAccessibilityLabel,
@@ -657,5 +658,37 @@ describe("turnBanner", () => {
     expect(parentLabel).toMatch(/^NEXT PLAYER 親 .+。.*TAP TO (START|CONFIRM)$/);
     expect(childWithHandLabel).toMatch(/^NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)$/);
     expect(childWithHandLabel).toContain("親の役 ");
+  });
+
+  it("createCasualChinchiroTurnBannerDescriptor は親/子を持たず先手・後手返し待ちバナーを生成する", () => {
+    const first = createCasualChinchiroTurnBannerDescriptor({
+      matchNumber: 1,
+      turnSequence: 0,
+      activePlayer: { id: "local-1", displayName: "PLAYER 1", seatOrder: 0 },
+      roleLabel: "先手",
+      immediate: true,
+    });
+    const second = createCasualChinchiroTurnBannerDescriptor({
+      matchNumber: 1,
+      turnSequence: 1,
+      activePlayer: { id: "local-2", displayName: "PLAYER 2", seatOrder: 1 },
+      roleLabel: "後手",
+      immediate: false,
+      firstRollLabel: "PLAYER 1 4のアラシ（返し待ち）",
+      firstRollAccentColor: "#F59E0B",
+    });
+
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    if (!first || !second) throw new Error("unreachable");
+
+    expect(first.role).toBeNull();
+    expect(second.role).toBeNull();
+    expect(formatTurnBannerAccessibilityLabel(first, "TAP TO START")).toBe(
+      "NEXT PLAYER 先手 PLAYER 1。TAP TO START",
+    );
+    expect(formatTurnBannerAccessibilityLabel(second, "TAP TO START")).toBe(
+      "NEXT PLAYER 後手 PLAYER 2。先手 PLAYER 1 4のアラシ（返し待ち）。TAP TO START",
+    );
   });
 });

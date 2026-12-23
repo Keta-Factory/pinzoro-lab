@@ -7,9 +7,11 @@ export interface TurnBannerDescriptor {
   readonly turnKey: string;
   readonly playerId: string;
   readonly displayName: string;
-  readonly role: ParticipantRole;
+  readonly role: ParticipantRole | null;
+  readonly roleLabel?: string;
   readonly seatOrder: number;
   readonly parentHandLabel?: string;
+  readonly parentHandPrefix?: string;
   readonly parentHandAccentColor?: string;
   readonly immediate: boolean;
 }
@@ -320,11 +322,68 @@ export function shouldResetMarqueeOnTurnBannerTransition(
   return next.phase === "visible" && prev.phase !== "visible";
 }
 
+export function createCasualChinchiroTurnBannerDescriptor(input: {
+  readonly matchNumber: number;
+  readonly turnSequence: number;
+  readonly activePlayer:
+    | {
+        readonly id: string;
+        readonly displayName: string;
+        readonly seatOrder: number;
+      }
+    | undefined;
+  readonly roleLabel: string;
+  readonly immediate: boolean;
+  readonly firstRollLabel?: string;
+  readonly firstRollAccentColor?: string;
+}): TurnBannerDescriptor | null {
+  if (!input.activePlayer) {
+    return null;
+  }
+  const base: TurnBannerDescriptor = {
+    turnKey: `casual:${input.matchNumber}:${input.turnSequence}:${input.activePlayer.id}`,
+    playerId: input.activePlayer.id,
+    displayName: input.activePlayer.displayName,
+    role: null,
+    roleLabel: input.roleLabel,
+    seatOrder: input.activePlayer.seatOrder,
+    immediate: input.immediate,
+  };
+  if (input.firstRollLabel !== undefined) {
+    return {
+      ...base,
+      parentHandPrefix: "先手",
+      parentHandLabel: input.firstRollLabel,
+      ...(input.firstRollAccentColor !== undefined
+        ? { parentHandAccentColor: input.firstRollAccentColor }
+        : {}),
+    };
+  }
+  return base;
+}
+
+function resolveBannerRoleLabel(banner: Pick<TurnBannerDescriptor, "role" | "roleLabel">): string {
+  if (banner.roleLabel !== undefined) {
+    return banner.roleLabel;
+  }
+  if (banner.role === "parent") return "親";
+  if (banner.role === "child") return "子";
+  return "";
+}
+
 export function formatTurnBannerAccessibilityLabel(
-  banner: Pick<TurnBannerDescriptor, "role" | "displayName" | "parentHandLabel">,
+  banner: Pick<
+    TurnBannerDescriptor,
+    "role" | "roleLabel" | "displayName" | "parentHandLabel" | "parentHandPrefix"
+  >,
   resolvedGuide: string,
 ): string {
-  const roleLabel = banner.role === "parent" ? "親" : "子";
-  const parentHandAnnouncement = banner.parentHandLabel ? `親の役 ${banner.parentHandLabel}。` : "";
-  return `NEXT PLAYER ${roleLabel} ${banner.displayName}。${parentHandAnnouncement}${resolvedGuide}`;
+  const roleLabel = resolveBannerRoleLabel(banner);
+  const handPrefix = banner.parentHandPrefix ?? "親の役";
+  const handAnnouncement = banner.parentHandLabel
+    ? `${handPrefix} ${banner.parentHandLabel}。`
+    : "";
+  const playerPart =
+    roleLabel.length > 0 ? `${roleLabel} ${banner.displayName}` : banner.displayName;
+  return `NEXT PLAYER ${playerPart}。${handAnnouncement}${resolvedGuide}`;
 }

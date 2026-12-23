@@ -2,14 +2,14 @@ import { Alert } from "react-native";
 
 let isFinishConfirmOpen = false;
 
-export function confirmFinishSession(onConfirm: () => void): void {
+function openFinishConfirmAlert(title: string, message: string, onConfirm: () => void): void {
   if (isFinishConfirmOpen) {
     return;
   }
   isFinishConfirmOpen = true;
   Alert.alert(
-    "遊びを終了しますか？",
-    "現在のチップ残高で結果を確定して終了します。",
+    title,
+    message,
     [
       {
         text: "キャンセル",
@@ -36,5 +36,21 @@ export function confirmFinishSession(onConfirm: () => void): void {
         isFinishConfirmOpen = false;
       },
     },
+  );
+}
+
+export function confirmFinishSession(onConfirm: () => void): void {
+  openFinishConfirmAlert(
+    "遊びを終了しますか？",
+    "現在のチップ残高で結果を確定して終了します。",
+    onConfirm,
+  );
+}
+
+export function confirmFinishCasualSession(onConfirm: () => void): void {
+  openFinishConfirmAlert(
+    "お気軽チンチロを終了しますか？",
+    "対戦履歴には保存せず、ホームへ戻ります。",
+    onConfirm,
   );
 }
