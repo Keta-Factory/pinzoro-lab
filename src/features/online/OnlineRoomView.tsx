@@ -9,6 +9,7 @@ import {
   getMaxHandRateWarningLevel,
 } from "@/domain/games/chinchiro/gameSettings";
 import type { ChinchiroRateWarningLevel } from "@/domain/games/chinchiro/gameSettings.data";
+import { buildChinchiroConfirmedHandsMap } from "@/features/games/chinchiro/confirmedHands";
 import { OnlineActiveRoundSection } from "@/features/online/OnlineActiveRoundSection";
 import { OnlineParticipantRoster } from "@/features/online/OnlineParticipantRoster";
 import { IdlePlayingPanel, SelfStatusBanner } from "@/features/online/OnlineRoomPanels";
@@ -196,6 +197,10 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
   const handleFinishGame = () => {
     confirmFinishSession(() => void room.finishGame());
   };
+  const confirmedHandsMap =
+    status === "playing" && room.activeRound?.gameType === "chinchiro"
+      ? buildChinchiroConfirmedHandsMap(room.activeRound.state)
+      : undefined;
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -302,6 +307,7 @@ export function OnlineRoomView({ sessionId, onExit }: OnlineRoomViewProps) {
         shortageParticipantIds={room.shortageParticipantIds}
         baseBet={snapshot.session.settings.baseBet}
         shortageSpectatorIds={room.shortageSpectatorIds}
+        confirmedHandsMap={confirmedHandsMap}
       />
 
       {room.error && <Text style={styles.errorText}>{room.error}</Text>}

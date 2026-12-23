@@ -80,8 +80,8 @@ export function parseChinchiroTurnKey(turnKey: string): ParsedChinchiroTurnKey |
 }
 
 function getPhaseRank(phase: ChinchiroRoundState["phase"]): number {
-  if (phase === "PARENT_TURN") return 0;
-  if (phase === "CHILD_TURNS") return 1;
+  if (phase === "CHILD_TURNS") return 0;
+  if (phase === "PARENT_TURN") return 1;
   return 2;
 }
 
@@ -222,16 +222,16 @@ function resolveTurnKeyOrderInRound(
 ): number | null {
   const parsed = parseChinchiroTurnKey(turnKey);
   if (!parsed || parsed.roundNo !== roundNo) return null;
-  if (parsed.phase === "PARENT_TURN") {
-    return parsed.activePlayerId === state.parentId ? 0 : null;
+  if (parsed.phase === "CHILD_TURNS") {
+    const childIndex = state.childIds.indexOf(parsed.activePlayerId);
+    return childIndex >= 0 ? childIndex : null;
   }
-  const childIndex = state.childIds.indexOf(parsed.activePlayerId);
-  return childIndex >= 0 ? childIndex + 1 : null;
+  return parsed.activePlayerId === state.parentId ? state.childIds.length : null;
 }
 
 function resolveActiveTurnOrderInRound(state: ChinchiroRoundState): number {
-  if (state.phase === "PARENT_TURN") return 0;
-  if (state.phase === "CHILD_TURNS") return state.activeChildIndex + 1;
+  if (state.phase === "CHILD_TURNS") return state.activeChildIndex;
+  if (state.phase === "PARENT_TURN") return state.childIds.length;
   return state.childIds.length + 1;
 }
 

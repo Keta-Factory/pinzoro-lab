@@ -48,6 +48,20 @@ function applyRoll(state: LocalSessionStoreState, dice: DiceRoll): LocalSessionS
   return localSessionReducer(state, { type: "APPLY_ROLL", dice });
 }
 
+function settleChinchiroWithParentRoll(
+  initial: LocalSessionStoreState,
+  parentDice: DiceRoll,
+): LocalSessionStoreState {
+  let state = initial;
+  while (
+    state.activeRound?.gameType === "chinchiro" &&
+    state.activeRound.state.phase === "CHILD_TURNS"
+  ) {
+    state = applyRoll(state, [2, 2, 4]);
+  }
+  return applyRoll(state, parentDice);
+}
+
 function finishBlackjackRound(initial: LocalSessionStoreState): LocalSessionStoreState {
   let state = initial;
   while (
@@ -86,7 +100,7 @@ describe("localSessionReducer finish and resume", () => {
     }
   });
 
-  it("チンチロの親ターン中・子ターン中に終了して再開すると進行中ラウンドをそのまま復元する", () => {
+  it("チンチロの子ターン中・親ターン中に終了して再開すると進行中ラウンドをそのまま復元する", () => {
     let state = startChinchiro(["アリス", "ボブ", "チャーリー"]);
     state = confirmBetsInOrder(state, 0, [
       ["local-2", 400],
@@ -94,25 +108,25 @@ describe("localSessionReducer finish and resume", () => {
     ]);
 
     state = applyRoll(state, [1, 2, 4]);
-    expect(state.activeRound?.state.phase).toBe("PARENT_TURN");
-    const parentTurnRound = state.activeRound;
+    expect(state.activeRound?.state.phase).toBe("CHILD_TURNS");
+    const childTurnRound = state.activeRound;
 
     let finished = localSessionReducer(state, { type: "FINISH_SESSION" });
     state = localSessionReducer(finished, { type: "RESUME_SESSION" });
     expect(state.session?.status).toBe("playing");
-    expect(state.activeRound).toEqual(parentTurnRound);
+    expect(state.activeRound).toEqual(childTurnRound);
     expect(state.activeCycleNo).toBe(1);
     expect(state.summary).toEqual([]);
 
     state = applyRoll(state, [4, 4, 5]);
     state = applyRoll(state, [3, 3, 2]);
-    expect(state.activeRound?.state.phase).toBe("CHILD_TURNS");
-    const childTurnRound = state.activeRound;
+    expect(state.activeRound?.state.phase).toBe("PARENT_TURN");
+    const parentTurnRound = state.activeRound;
 
     finished = localSessionReducer(state, { type: "FINISH_SESSION" });
     state = localSessionReducer(finished, { type: "RESUME_SESSION" });
     expect(state.session?.status).toBe("playing");
-    expect(state.activeRound).toEqual(childTurnRound);
+    expect(state.activeRound).toEqual(parentTurnRound);
 
     const settled = applyRoll(state, [6, 6, 4]);
     expect(settled.activeRound?.state.phase).toBe("SETTLED");
@@ -151,7 +165,7 @@ describe("localSessionReducer finish and resume", () => {
   it("局の精算完了直後に終了して再開すると精算完了状態を復元しNEXT_ROUNDで次局へ進める", () => {
     let state = startChinchiro(["アリス", "ボブ", "チャーリー"]);
     state = localSessionReducer(state, { type: "SKIP_BET_PHASE_WITH_DEFAULT" });
-    state = applyRoll(state, [1, 1, 1]);
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     expect(state.activeRound?.state.phase).toBe("SETTLED");
     const settledRound = state.activeRound;
 
@@ -168,7 +182,7 @@ describe("localSessionReducer finish and resume", () => {
 
   it("roundBlockの一時停止中およびリバイ直後の待機中に終了して再開すると元の状態を復元する", () => {
     let state = confirmBetsInOrder(startChinchiro(["アリス", "ボブ"]), 0, [["local-2", 500]]);
-    state = applyRoll(state, [1, 1, 1]);
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
     state = localSessionReducer(state, { type: "NEXT_ROUND" });
     expect(state.roundBlock?.reason).toBe("insufficient_players");
     const expectedBlock = state.roundBlock;
@@ -204,7 +218,7 @@ describe("localSessionReducer finish and resume", () => {
   it("再開後に追加チップと追加ラウンドを消化して再終了すると最新収支でsummaryが更新される", () => {
     let state = startChinchiro(["アリス", "ボブ"]);
     state = localSessionReducer(state, { type: "SKIP_BET_PHASE_WITH_DEFAULT" });
-    state = applyRoll(state, [1, 1, 1]);
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
 
     const firstFinished = localSessionReducer(state, { type: "FINISH_SESSION" });
     expect(
@@ -219,7 +233,7 @@ describe("localSessionReducer finish and resume", () => {
     });
     state = localSessionReducer(state, { type: "NEXT_ROUND" });
     state = localSessionReducer(state, { type: "SKIP_BET_PHASE_WITH_DEFAULT" });
-    state = applyRoll(state, [1, 1, 1]);
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
 
     const secondFinished = localSessionReducer(state, { type: "FINISH_SESSION" });
     expect(secondFinished.session?.rounds).toHaveLength(2);
@@ -269,7 +283,7 @@ describe("localSessionReducer finish and resume", () => {
   it("退避スナップショット欠損時のフォールバックとRESET・START_SESSIONでのクリアが整合する", () => {
     let state = startChinchiro(["アリス", "ボブ"]);
     state = localSessionReducer(state, { type: "SKIP_BET_PHASE_WITH_DEFAULT" });
-    state = applyRoll(state, [1, 1, 1]);
+    state = settleChinchiroWithParentRoll(state, [1, 1, 1]);
 
     const finished = localSessionReducer(state, { type: "FINISH_SESSION" });
     const fallback = localSessionReducer(

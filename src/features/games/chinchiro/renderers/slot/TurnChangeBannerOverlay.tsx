@@ -36,6 +36,9 @@ function TurnBannerContent({
   readonly isDismissable: boolean;
   readonly resolvedGuide: string;
 }) {
+  const confirmedHands = banner.confirmedHands;
+  const isCompactConfirmedHands = confirmedHands !== undefined && confirmedHands.length >= 4;
+
   return (
     <View style={styles.bandBody}>
       <Text style={[styles.eyebrowText, { color: playerColor.onSolidMuted }]}>NEXT PLAYER</Text>
@@ -72,6 +75,35 @@ function TurnBannerContent({
           >
             {banner.parentHandPrefix ?? "親"}：{banner.parentHandLabel}
           </Text>
+        </View>
+      ) : null}
+
+      {confirmedHands && confirmedHands.length > 0 ? (
+        <View style={styles.confirmedHandsRow}>
+          {confirmedHands.map((entry) => (
+            <View
+              key={entry.playerId}
+              style={[
+                styles.parentHandPill,
+                styles.confirmedHandPill,
+                isCompactConfirmedHands && styles.confirmedHandPillCompact,
+              ]}
+            >
+              <Text
+                maxFontSizeMultiplier={1.2}
+                numberOfLines={1}
+                style={[
+                  styles.parentHandText,
+                  isCompactConfirmedHands && styles.confirmedHandTextCompact,
+                  {
+                    color: entry.accentColor ?? "#FFF6E5",
+                  },
+                ]}
+              >
+                {entry.displayName}：{entry.handLabel}
+              </Text>
+            </View>
+          ))}
         </View>
       ) : null}
 
@@ -293,6 +325,13 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1.5 },
     textShadowRadius: 4,
   },
+  confirmedHandsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 6,
+    maxWidth: "100%",
+  },
   parentHandPill: {
     backgroundColor: "rgba(14, 7, 11, 0.84)",
     borderWidth: 1,
@@ -301,10 +340,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 4,
   },
+  confirmedHandPill: {
+    maxWidth: "100%",
+  },
+  confirmedHandPillCompact: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
   parentHandText: {
     fontSize: 13,
     fontWeight: "800",
     letterSpacing: 0.3,
+  },
+  confirmedHandTextCompact: {
+    fontSize: 11,
   },
   guideText: {
     marginTop: 2,

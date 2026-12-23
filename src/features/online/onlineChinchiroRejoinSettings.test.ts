@@ -277,8 +277,15 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
     const snap = createSnapshot({ sessionRates: ARASHI_100, lineupRates: PINZORO_100 });
     const peerBase = reconcileTrackedRoundWithSnapshot(null, toSnapshotSyncFields(snap));
     if (peerBase?.round.gameType !== "chinchiro") throw new Error("expected chinchiro round");
-    const afterMenashi = applyVerifiedRollToRound(
+    const afterChild = applyVerifiedRollToRound(
       peerBase.round.state,
+      [2, 2, 4],
+      { roundNo: 1, actorParticipantId: P2, rollIndex: 0 },
+      1,
+    );
+    if (!afterChild.accepted) throw new Error("expected accepted child roll");
+    const afterMenashi = applyVerifiedRollToRound(
+      afterChild.state,
       [1, 3, 5],
       { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
       1,
@@ -287,11 +294,19 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
     const syncPayload = buildOnlineChinchiroStateSyncPayload({
       ...peerBase,
       round: { gameType: "chinchiro", state: afterMenashi.state },
-      chinchiroRolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] }],
+      chinchiroRolls: [
+        { actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] },
+        { actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] },
+      ],
     });
     if (!syncPayload) throw new Error("expected payload");
 
-    const h = createRejoinHarness({ snapshot: snap });
+    const parentTurnTracked: TrackedActiveRound = {
+      ...peerBase,
+      round: { gameType: "chinchiro", state: afterChild.state },
+      chinchiroRolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] }],
+    };
+    const h = createRejoinHarness({ snapshot: snap, initialTracked: parentTurnTracked });
     const stalePreSyncRoll = await h.bridge.requestMyRoll(`1:${P1}:0`);
     expect(stalePreSyncRoll).not.toBeNull();
 
@@ -352,25 +367,25 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
 
     const round2TurnKey = buildChinchiroTurnKey({
       roundNo: 2,
-      phase: "PARENT_TURN",
-      activePlayerId: P2,
+      phase: "CHILD_TURNS",
+      activePlayerId: P1,
     });
     const round2Harness = createRejoinHarness({
       snapshot: h.snapshotRef.current ?? snap,
-      selfParticipantId: P2,
+      selfParticipantId: P1,
       initialTracked: h.trackedRoundRef.current,
       acknowledgedIds: [P1, P2],
     });
     round2Harness.turnBannerGateRef.current = createGate(round2TurnKey, [P2, P1], [P1, P2]);
-    const round2Roll = await round2Harness.bridge.requestMyRoll(`2:${P2}:0`);
+    const round2Roll = await round2Harness.bridge.requestMyRoll(`2:${P1}:0`);
     expect(round2Roll).not.toBeNull();
     expect(evaluateHand(round2Roll?.dice ?? [1, 2, 3]).kind).toBe("ARASHI");
   });
 
-  it("子手番での再入室同期後も全員タップ必須と現在局の役確率を維持し、未検証の精算済み同期から自動精算しない", async () => {
+  it("親手番での再入室同期後も全員タップ必須と現在局の役確率を維持し、未検証の精算済み同期から自動精算しない", async () => {
     const h = createRejoinHarness({
       snapshot: createSnapshot({ sessionRates: ARASHI_100, lineupRates: PINZORO_100 }),
-      selfParticipantId: P2,
+      selfParticipantId: P1,
     });
 
     expect(
@@ -378,41 +393,41 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [4, 4, 5] }],
+        rolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [4, 4, 5] }],
       }),
     ).toBe(true);
     expect(h.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
     expect(resolveActiveChinchiroTurnMeta(h.trackedRoundRef.current).turnKey).toBe(
-      `1:CHILD_TURNS:${P2}`,
+      `1:PARENT_TURN:${P1}`,
     );
 
     h.turnBannerGateRef.current = recordOnlineTurnBannerAck(h.turnBannerGateRef.current, {
-      turnKey: `1:CHILD_TURNS:${P2}`,
-      participantId: P2,
-      requiredParticipantIds: [P1, P2],
-    });
-    expect(await h.bridge.requestMyRoll(`1:${P2}:0`)).toBeNull();
-
-    h.turnBannerGateRef.current = recordOnlineTurnBannerAck(h.turnBannerGateRef.current, {
-      turnKey: `1:CHILD_TURNS:${P2}`,
+      turnKey: `1:PARENT_TURN:${P1}`,
       participantId: P1,
       requiredParticipantIds: [P1, P2],
     });
-    const childRoll = await h.bridge.requestMyRoll(`1:${P2}:0`);
-    expect(childRoll?.dice).toEqual([1, 1, 1]);
+    expect(await h.bridge.requestMyRoll(`1:${P1}:0`)).toBeNull();
+
+    h.turnBannerGateRef.current = recordOnlineTurnBannerAck(h.turnBannerGateRef.current, {
+      turnKey: `1:PARENT_TURN:${P1}`,
+      participantId: P2,
+      requiredParticipantIds: [P1, P2],
+    });
+    const parentRoll = await h.bridge.requestMyRoll(`1:${P1}:0`);
+    expect(parentRoll?.dice).toEqual([1, 1, 1]);
 
     const settledSync = {
       roundNo: 1,
       parentId: P1,
       childIds: [P2],
       rolls: [
-        { actorParticipantId: P1, rollIndex: 0, dice: [4, 4, 5] as const },
-        { actorParticipantId: P2, rollIndex: 0, dice: [4, 5, 6] as const },
+        { actorParticipantId: P2, rollIndex: 0, dice: [4, 4, 5] as const },
+        { actorParticipantId: P1, rollIndex: 0, dice: [4, 5, 6] as const },
       ],
     };
     expect(h.bridge.applyStateSync(settledSync)).toBe(true);
     expect(h.bridge.applyStateSync(settledSync)).toBe(false);
-    expect(await h.bridge.commitMyRoll(`1:${P2}:0`, childRoll?.rollId ?? "")).toBe(false);
+    expect(await h.bridge.commitMyRoll(`1:${P1}:0`, parentRoll?.rollId ?? "")).toBe(false);
     await h.flushSettlements();
 
     expect(h.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
@@ -429,6 +444,7 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
     const seenRates: (ChinchiroHandRateSetting | undefined)[] = [];
     const defaultHarness = createRejoinHarness({
       snapshot: defaultStartSnap,
+      selfParticipantId: P2,
       rollDice: (rates) => {
         seenRates.push(rates);
         return [1, 1, 1];
@@ -439,13 +455,13 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] }],
+        rolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [1, 3, 5] }],
       }),
     ).toBe(true);
     expect(defaultHarness.trackedRoundRef.current?.chinchiroRates).toEqual(
       DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
     );
-    const defaultRoll = await defaultHarness.bridge.requestMyRoll(`1:${P1}:1`);
+    const defaultRoll = await defaultHarness.bridge.requestMyRoll(`1:${P2}:1`);
     expect(defaultRoll).not.toBeNull();
     expect(seenRates).toEqual([DEFAULT_CHINCHIRO_HAND_RATE_SETTING]);
 
@@ -453,15 +469,22 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
       sessionRates: DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
       lineupRates: PINZORO_100,
     });
-    const customHarness = createRejoinHarness({ snapshot: resetToDefaultSnap });
+    const customHarness = createRejoinHarness({
+      snapshot: resetToDefaultSnap,
+      selfParticipantId: P1,
+    });
     expect(
       customHarness.bridge.applyStateSync({
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] }],
+        rolls: [
+          { actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] },
+          { actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] },
+        ],
       }),
     ).toBe(true);
+    customHarness.turnBannerGateRef.current = createGate(`1:PARENT_TURN:${P1}`, [P1, P2], [P1, P2]);
     expect(customHarness.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
     const customRoll = await customHarness.bridge.requestMyRoll(`1:${P1}:1`);
     expect(customRoll?.dice).toEqual([1, 1, 1]);
@@ -503,7 +526,7 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [4, 4, 5] }],
+        rolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [4, 4, 5] }],
       }),
     ).toBe(true);
     expect(spectatorHarness.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
@@ -517,18 +540,18 @@ describe("online chinchiro rejoin settings preservation and idempotent settlemen
     ).toEqual(PINZORO_100);
 
     const meta = resolveActiveChinchiroTurnMeta(spectatorHarness.trackedRoundRef.current);
-    expect(meta.turnKey).toBe(`1:CHILD_TURNS:${P2}`);
+    expect(meta.turnKey).toBe(`1:PARENT_TURN:${P1}`);
     expect(meta.requiredParticipantIds).toEqual([P1, P2]);
     expect(meta.requiredParticipantIds).not.toContain(SPECTATOR);
 
     let gate = spectatorHarness.turnBannerGateRef.current;
     gate = recordOnlineTurnBannerAck(gate, {
-      turnKey: `1:CHILD_TURNS:${P2}`,
+      turnKey: `1:PARENT_TURN:${P1}`,
       participantId: P1,
       requiredParticipantIds: meta.requiredParticipantIds,
     });
     gate = recordOnlineTurnBannerAck(gate, {
-      turnKey: `1:CHILD_TURNS:${P2}`,
+      turnKey: `1:PARENT_TURN:${P1}`,
       participantId: P2,
       requiredParticipantIds: meta.requiredParticipantIds,
     });

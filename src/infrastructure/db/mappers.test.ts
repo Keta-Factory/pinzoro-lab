@@ -493,8 +493,8 @@ describe("DB boundary mappers", () => {
         parentId: UUID_1,
         childIds: [UUID_2, UUID_3],
         rolls: [
-          { actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 4] },
-          { actorParticipantId: UUID_1, rollIndex: 1, dice: [4, 4, 5] },
+          { actorParticipantId: UUID_2, rollIndex: 0, dice: [1, 2, 4] },
+          { actorParticipantId: UUID_2, rollIndex: 1, dice: [4, 4, 5] },
         ],
       }),
     ).toEqual({
@@ -503,8 +503,8 @@ describe("DB boundary mappers", () => {
       parentId: UUID_1,
       childIds: [UUID_2, UUID_3],
       rolls: [
-        { actorParticipantId: UUID_1, rollIndex: 0, dice: [1, 2, 4] },
-        { actorParticipantId: UUID_1, rollIndex: 1, dice: [4, 4, 5] },
+        { actorParticipantId: UUID_2, rollIndex: 0, dice: [1, 2, 4] },
+        { actorParticipantId: UUID_2, rollIndex: 1, dice: [4, 4, 5] },
       ],
     });
 
@@ -579,7 +579,7 @@ describe("DB boundary mappers", () => {
     const parentId = makeUuid(1);
     const seventeenChildren = Array.from({ length: 17 }, (_, i) => makeUuid(i + 2));
     const nineteenChildren = Array.from({ length: 19 }, (_, i) => makeUuid(i + 2));
-    const eighteenActors = [parentId, ...seventeenChildren];
+    const eighteenActors = [...seventeenChildren, parentId];
     const buildRolls = (actors: readonly string[], count: number) =>
       Array.from({ length: count }, (_, index) => ({
         actorParticipantId: actors[Math.floor(index / 5)] ?? parentId,
@@ -599,7 +599,7 @@ describe("DB boundary mappers", () => {
     expect(
       parseRoomEvent(
         syncEvent(parentId, seventeenChildren, [
-          { actorParticipantId: parentId, rollIndex: 0, dice: [1, 2, 4] },
+          { actorParticipantId: seventeenChildren[0] ?? parentId, rollIndex: 0, dice: [1, 2, 4] },
         ]),
       ),
     ).toMatchObject({ type: "CHINCHIRO_STATE_SYNC", parentId, childIds: seventeenChildren });
@@ -609,11 +609,11 @@ describe("DB boundary mappers", () => {
     expect(
       parseRoomEvent(
         syncEvent(parentId, nineteenChildren, [
-          { actorParticipantId: parentId, rollIndex: 0, dice: [1, 2, 4] },
+          { actorParticipantId: nineteenChildren[0] ?? parentId, rollIndex: 0, dice: [1, 2, 4] },
         ]),
       ).type,
     ).toBe("CHINCHIRO_STATE_SYNC");
-    expect(parseRoomEvent(syncEvent(UUID_1, [UUID_2], buildRolls([UUID_1, UUID_2], 10))).type).toBe(
+    expect(parseRoomEvent(syncEvent(UUID_1, [UUID_2], buildRolls([UUID_2, UUID_1], 10))).type).toBe(
       "CHINCHIRO_STATE_SYNC",
     );
 

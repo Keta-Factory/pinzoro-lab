@@ -61,7 +61,7 @@ describe("localSessionReducer chinchiro settings next-round isolation and resume
     expect(state.activeRoundChinchiroSettings).toEqual(DEFAULT_CHINCHIRO_MATCH_SETTINGS);
 
     state = localSessionReducer(state, { type: "APPLY_ROLL", dice: [1, 2, 4] });
-    expect(state.activeRound?.state.phase).toBe("PARENT_TURN");
+    expect(state.activeRound?.state.phase).toBe("CHILD_TURNS");
     expect(state.activeRoundChinchiroSettings).toEqual(DEFAULT_CHINCHIRO_MATCH_SETTINGS);
 
     state = localSessionReducer(state, {
@@ -76,7 +76,10 @@ describe("localSessionReducer chinchiro settings next-round isolation and resume
     expect(resumed.activeRoundChinchiroSettings).toEqual(DEFAULT_CHINCHIRO_MATCH_SETTINGS);
     expect(extractLocalChinchiroSettings(resumed.config)).toEqual(CUSTOM_ARASHI_30);
 
-    const settled = localSessionReducer(resumed, { type: "APPLY_ROLL", dice: [1, 1, 1] });
+    let progressing = localSessionReducer(resumed, { type: "APPLY_ROLL", dice: [2, 2, 4] });
+    progressing = localSessionReducer(progressing, { type: "APPLY_ROLL", dice: [3, 3, 5] });
+    expect(progressing.activeRound?.state.phase).toBe("PARENT_TURN");
+    const settled = localSessionReducer(progressing, { type: "APPLY_ROLL", dice: [1, 1, 1] });
     expect(settled.activeRound?.state.phase).toBe("SETTLED");
     expect(settled.activeRoundChinchiroSettings).toEqual(DEFAULT_CHINCHIRO_MATCH_SETTINGS);
 

@@ -6,6 +6,7 @@ import {
   resolveTurnBannerNextWakeDelayMs,
   resolveTurnBannerWakeAction,
   shouldResetMarqueeOnTurnBannerTransition,
+  type TurnBannerConfirmedHand,
   type TurnBannerDescriptor,
   type TurnBannerState,
   transitionTurnBanner,
@@ -71,6 +72,22 @@ export function useTurnChangeBanner({
   const parentHandPrefix = descriptor?.parentHandPrefix;
   const parentHandAccentColor = descriptor?.parentHandAccentColor;
   const immediate = descriptor?.immediate;
+  const confirmedHandsJson =
+    descriptor?.confirmedHands && descriptor.confirmedHands.length > 0
+      ? JSON.stringify(
+          descriptor.confirmedHands.map((entry) => ({
+            playerId: entry.playerId,
+            displayName: entry.displayName,
+            handLabel: entry.handLabel,
+            ...(entry.accentColor !== undefined ? { accentColor: entry.accentColor } : {}),
+          })),
+        )
+      : undefined;
+
+  const stableConfirmedHands = useMemo<readonly TurnBannerConfirmedHand[] | undefined>(() => {
+    if (confirmedHandsJson === undefined) return undefined;
+    return JSON.parse(confirmedHandsJson) as readonly TurnBannerConfirmedHand[];
+  }, [confirmedHandsJson]);
 
   const normalizedDescriptor = useMemo<TurnBannerDescriptor | null>(() => {
     if (
@@ -93,6 +110,7 @@ export function useTurnChangeBanner({
       ...(parentHandLabel !== undefined ? { parentHandLabel } : {}),
       ...(parentHandPrefix !== undefined ? { parentHandPrefix } : {}),
       ...(parentHandAccentColor !== undefined ? { parentHandAccentColor } : {}),
+      ...(stableConfirmedHands !== undefined ? { confirmedHands: stableConfirmedHands } : {}),
       immediate,
     };
   }, [
@@ -105,6 +123,7 @@ export function useTurnChangeBanner({
     parentHandLabel,
     parentHandPrefix,
     parentHandAccentColor,
+    stableConfirmedHands,
     immediate,
   ]);
 

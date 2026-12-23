@@ -17,6 +17,7 @@ import {
   type TrackedActiveRound,
 } from "@/domain/games/chinchiro/onlineRollSync";
 import {
+  applyRollToRound,
   applyVerifiedRollToRound,
   createChinchiroRound,
   formatChinchiroRollAttemptKey,
@@ -155,6 +156,27 @@ function makePlayingContext(
   };
 }
 
+function makeParentTurnContext(
+  overrides?: Partial<OnlineChinchiroRoomContext>,
+): OnlineChinchiroRoomContext {
+  let state = createChinchiroRound({
+    parentId: "p1",
+    childIds: ["p2", "p3"],
+    baseBet: 100,
+    maxRolls: 3,
+  });
+  state = applyRollToRound(state, [2, 2, 4]);
+  state = applyRollToRound(state, [3, 3, 5]);
+  return makePlayingContext({
+    activeRound: {
+      roundNo: 1,
+      cycleNo: 1,
+      state,
+    },
+    ...overrides,
+  });
+}
+
 function makeRollReq(
   actorParticipantId = "p1",
   roundNo = 1,
@@ -196,10 +218,10 @@ describe("OnlineChinchiroService", () => {
   it("複数手番・目なし再試行・精算までの新旧挙動が完全に一致する", async () => {
     const diceSequence: readonly DiceRoll[] = [
       [1, 4, 6],
-      [2, 2, 4],
-      [1, 4, 5],
       [1, 1, 4],
+      [1, 4, 5],
       [5, 5, 5],
+      [2, 2, 4],
     ];
     let drawIndex = 0;
 
@@ -285,7 +307,7 @@ describe("OnlineChinchiroService", () => {
           resolveRoll = resolve;
         }),
     );
-    const harness = createMemoryHarness(makePlayingContext(), { rollDice });
+    const harness = createMemoryHarness(makeParentTurnContext(), { rollDice });
 
     const req: OnlineChinchiroRollRequest = {
       sessionId: "session-1",
@@ -356,12 +378,12 @@ describe("OnlineChinchiroService", () => {
     const staleByRemote = harness.service.requestRoll({
       sessionId: "session-1",
       roundNo: 1,
-      actorParticipantId: "p1",
+      actorParticipantId: "p2",
       rollIndex: 0,
-      attemptKey: "1:p1:0",
+      attemptKey: "1:p2:0",
     });
     const remoteApplied = await harness.service.applyRemoteRoll({
-      actorParticipantId: "p1",
+      actorParticipantId: "p2",
       roundNo: 1,
       rollIndex: 0,
       dice: [1, 4, 6],
@@ -384,18 +406,18 @@ describe("OnlineChinchiroService", () => {
       retryHarness.service.requestRoll({
         sessionId: "session-1",
         roundNo: 1,
-        actorParticipantId: "p1",
+        actorParticipantId: "p2",
         rollIndex: 0,
-        attemptKey: "1:p1:0",
+        attemptKey: "1:p2:0",
       }),
     ).rejects.toThrow("rng error");
 
     const recovered = await retryHarness.service.requestRoll({
       sessionId: "session-1",
       roundNo: 1,
-      actorParticipantId: "p1",
+      actorParticipantId: "p2",
       rollIndex: 0,
-      attemptKey: "1:p1:0",
+      attemptKey: "1:p2:0",
     });
     expect(recovered.accepted).toBe(true);
     if (!recovered.accepted) throw new Error("expected recovered roll");
@@ -417,8 +439,8 @@ describe("OnlineChinchiroService", () => {
     expect(
       await retryHarness.service.commitRoll({
         sessionId: "session-1",
-        actorParticipantId: "p1",
-        attemptKey: "1:p1:0",
+        actorParticipantId: "p2",
+        attemptKey: "1:p2:0",
         rollId: recovered.resolution.rollId,
       }),
     ).toEqual({ accepted: false, reason: "ROUND_MISMATCH" });
@@ -427,7 +449,7 @@ describe("OnlineChinchiroService", () => {
 
   it("runSerializedSettlementが早期returnまたは例外を起こしてもロックが残留せず後続の精算予約を妨げない", async () => {
     let mode: "skip" | "throw" | "run" = "skip";
-    const harness = createMemoryHarness(makePlayingContext({ isHost: true }), {
+    const harness = createMemoryHarness(makeParentTurnContext({ isHost: true }), {
       rollDice: () => [1, 1, 1],
       runSerializedSettlement: async (_roundNo, task) => {
         if (mode === "skip") {
@@ -448,7 +470,7 @@ describe("OnlineChinchiroService", () => {
     await harness.flushSettlements();
     expect(harness.persistedSettlements).toHaveLength(0);
 
-    harness.setContext(makePlayingContext({ isHost: true }));
+    harness.setContext(makeParentTurnContext({ isHost: true }));
     await harness.service.applyRemoteRoll({
       actorParticipantId: "p1",
       roundNo: 1,
@@ -459,7 +481,7 @@ describe("OnlineChinchiroService", () => {
     expect(harness.settlementErrors).toEqual(["runner boom"]);
     expect(harness.persistedSettlements).toHaveLength(0);
 
-    harness.setContext(makePlayingContext({ isHost: true }));
+    harness.setContext(makeParentTurnContext({ isHost: true }));
     const retryRemote = await harness.service.applyRemoteRoll({
       actorParticipantId: "p1",
       roundNo: 1,
@@ -472,7 +494,7 @@ describe("OnlineChinchiroService", () => {
   });
 
   it("配信失敗・精算失敗をerrorPortへ通知し状態を壊さない", async () => {
-    const harness = createMemoryHarness(makePlayingContext({ isHost: true }), {
+    const harness = createMemoryHarness(makeParentTurnContext({ isHost: true }), {
       rollDice: () => [1, 1, 1],
       publishRollCompleted: async () => {
         throw new Error("broadcast boom");
@@ -500,23 +522,27 @@ describe("OnlineChinchiroService", () => {
       rollDice: () => (drawCount++ === 0 ? [4, 5, 6] : [1, 1, 1]),
     });
 
-    const oldReq = await harness.service.requestRoll(makeRollReq());
+    const oldReq = await harness.service.requestRoll(makeRollReq("p2", 1, 0));
     if (!oldReq.accepted) throw new Error("expected oldReq accepted");
 
     harness.service.resetPending();
     harness.setContext(makePlayingContext({ isHost: true }));
 
-    const newReq = await harness.service.requestRoll(makeRollReq());
+    const newReq = await harness.service.requestRoll(makeRollReq("p2", 1, 0));
     if (!newReq.accepted) throw new Error("expected newReq accepted");
     expect(newReq.resolution.rollId).not.toBe(oldReq.resolution.rollId);
 
-    expect(await harness.service.commitRoll(makeCommitReq(oldReq.resolution.rollId))).toEqual({
+    expect(
+      await harness.service.commitRoll(makeCommitReq(oldReq.resolution.rollId, "1:p2:0", "p2")),
+    ).toEqual({
       accepted: false,
       reason: "ROLL_ID_MISMATCH",
     });
-    expect(harness.getContext().activeRound?.state.phase).toBe("PARENT_TURN");
+    expect(harness.getContext().activeRound?.state.phase).toBe("CHILD_TURNS");
 
-    const validCommit = await harness.service.commitRoll(makeCommitReq(newReq.resolution.rollId));
+    const validCommit = await harness.service.commitRoll(
+      makeCommitReq(newReq.resolution.rollId, "1:p2:0", "p2"),
+    );
     expect(validCommit.accepted && validCommit.resolution.dice).toEqual([1, 1, 1]);
   });
 
@@ -524,22 +550,22 @@ describe("OnlineChinchiroService", () => {
     const harness = createMemoryHarness(makePlayingContext({ isHost: true }), {
       rollDice: () => [4, 5, 6],
     });
-    expect(await harness.service.requestRoll(makeRollReq("p1", 1, 0, "01:p1:0"))).toEqual({
+    expect(await harness.service.requestRoll(makeRollReq("p2", 1, 0, "01:p2:0"))).toEqual({
       accepted: false,
       reason: "INVALID_ATTEMPT_KEY",
     });
 
-    const validReq = await harness.service.requestRoll(makeRollReq());
+    const validReq = await harness.service.requestRoll(makeRollReq("p2", 1, 0));
     if (!validReq.accepted) throw new Error("expected validReq");
     expect(
-      await harness.service.commitRoll(makeCommitReq(validReq.resolution.rollId, "01:p1:0")),
+      await harness.service.commitRoll(makeCommitReq(validReq.resolution.rollId, "01:p2:0", "p2")),
     ).toEqual({ accepted: false, reason: "INVALID_ATTEMPT_KEY" });
   });
 
   it("遅延した旧局の精算タスクはresetPending後の同一roundNo新局で旧収支を保存せず新局ロックも解除しない", async () => {
     const queuedRunners: Array<() => Promise<void>> = [];
     let rollTurn = 0;
-    const harness = createMemoryHarness(makePlayingContext({ isHost: true }), {
+    const harness = createMemoryHarness(makeParentTurnContext({ isHost: true }), {
       rollDice: () => (rollTurn++ === 0 ? [1, 1, 1] : [1, 2, 3]),
       runSerializedSettlement: (_roundNo, task) =>
         new Promise<void>((resolve) => {
@@ -560,7 +586,7 @@ describe("OnlineChinchiroService", () => {
     expect(queuedRunners).toHaveLength(1);
 
     harness.service.resetPending();
-    harness.setContext(makePlayingContext({ isHost: true }));
+    harness.setContext(makeParentTurnContext({ isHost: true }));
 
     const newReq = await harness.service.requestRoll(makeRollReq());
     if (!newReq.accepted) throw new Error("expected newReq");
@@ -572,7 +598,7 @@ describe("OnlineChinchiroService", () => {
     expect(harness.persistedSettlements).toHaveLength(0);
 
     const newSettledContext = harness.getContext();
-    harness.setContext(makePlayingContext({ isHost: true }));
+    harness.setContext(makeParentTurnContext({ isHost: true }));
     const dupSameEpoch = await harness.service.applyRemoteRoll({
       actorParticipantId: "p1",
       roundNo: 1,
@@ -597,19 +623,16 @@ describe("OnlineChinchiroService", () => {
   });
 
   it("ensureSettlementPersistedは未完了マーカー復旧と未保存終局を同一ポートで保存し通知失敗時も再同期を継続する", async () => {
+    const settledPinzoroState = {
+      ...createChinchiroRound({ parentId: "p1", childIds: ["p2", "p3"], baseBet: 100 }),
+      phase: "SETTLED" as const,
+      parentHand: { kind: "PINZORO" as const, rank: 100 as const, multiplier: 5 as const },
+      chipDeltas: { p1: 1000, p2: -500, p3: -500 },
+    };
     const harness = createMemoryHarness(
       makePlayingContext({
         isHost: true,
-        activeRound: {
-          roundNo: 2,
-          cycleNo: 1,
-          state: {
-            ...createChinchiroRound({ parentId: "p1", childIds: ["p2", "p3"], baseBet: 100 }),
-            phase: "SETTLED",
-            parentHand: { kind: "PINZORO", rank: 100, multiplier: 5 },
-            chipDeltas: { p1: 1000, p2: -500, p3: -500 },
-          },
-        },
+        activeRound: { roundNo: 2, cycleNo: 1, state: settledPinzoroState },
       }),
       {
         publishRoundSettled: async () => {
@@ -642,16 +665,7 @@ describe("OnlineChinchiroService", () => {
     const sameRoundHarness = createMemoryHarness(
       makePlayingContext({
         isHost: true,
-        activeRound: {
-          roundNo: 1,
-          cycleNo: 1,
-          state: {
-            ...createChinchiroRound({ parentId: "p1", childIds: ["p2", "p3"], baseBet: 100 }),
-            phase: "SETTLED",
-            parentHand: { kind: "PINZORO", rank: 100, multiplier: 5 },
-            chipDeltas: { p1: 1000, p2: -500, p3: -500 },
-          },
-        },
+        activeRound: { roundNo: 1, cycleNo: 1, state: settledPinzoroState },
       }),
       { skipRoundCountAdvance: true },
     );

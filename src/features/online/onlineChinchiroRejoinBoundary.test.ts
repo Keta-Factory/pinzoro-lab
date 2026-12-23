@@ -234,8 +234,9 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
     const h = createBridgeForBoundary({
       snapshot: staleLineupSnap,
       initialTracked: provisionalRound2,
+      selfParticipantId: P2,
     });
-    const provisionalRoll = await h.bridge.requestMyRoll(`2:${P1}:0`);
+    const provisionalRoll = await h.bridge.requestMyRoll(`2:${P2}:0`);
     expect(provisionalRoll).not.toBeNull();
 
     const authoritativeSnap = createSnapshot({
@@ -250,13 +251,13 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
     );
     expect(h.trackedRoundRef.current?.chinchiroRates).toEqual(ARASHI_100);
 
-    expect(await h.bridge.commitMyRoll(`2:${P1}:0`, provisionalRoll?.rollId ?? "")).toBe(false);
+    expect(await h.bridge.commitMyRoll(`2:${P2}:0`, provisionalRoll?.rollId ?? "")).toBe(false);
 
-    const authoritativeRoll = await h.bridge.requestMyRoll(`2:${P1}:0`);
+    const authoritativeRoll = await h.bridge.requestMyRoll(`2:${P2}:0`);
     expect(authoritativeRoll).not.toBeNull();
     expect(authoritativeRoll?.rollId).not.toBe(provisionalRoll?.rollId);
     expect(evaluateHand(authoritativeRoll?.dice ?? [1, 2, 3]).kind).toBe("ARASHI");
-    expect(await h.bridge.commitMyRoll(`2:${P1}:0`, authoritativeRoll?.rollId ?? "")).toBe(true);
+    expect(await h.bridge.commitMyRoll(`2:${P2}:0`, authoritativeRoll?.rollId ?? "")).toBe(true);
 
     let resolveAsyncDice!: (
       dice: readonly [1 | 2 | 3 | 4 | 5 | 6, 1 | 2 | 3 | 4 | 5 | 6, 1 | 2 | 3 | 4 | 5 | 6],
@@ -264,12 +265,13 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
     const asyncHarness = createBridgeForBoundary({
       snapshot: staleLineupSnap,
       initialTracked: provisionalRound2,
+      selfParticipantId: P2,
       rollDice: () =>
         new Promise((resolve) => {
           resolveAsyncDice = resolve;
         }),
     });
-    const inFlight = asyncHarness.bridge.requestMyRoll(`2:${P1}:0`);
+    const inFlight = asyncHarness.bridge.requestMyRoll(`2:${P2}:0`);
     asyncHarness.snapshotRef.current = authoritativeSnap;
     asyncHarness.trackedRoundRef.current = reconcileTrackedRoundWithSnapshot(
       asyncHarness.trackedRoundRef.current,
@@ -281,20 +283,20 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
 
   it("外部service差し替え経路でもcommitMyRoll/applyRemoteRoll後にchinchiroRatesとchinchiroRollsの両方を維持する", async () => {
     const snap = createSnapshot({ sessionRates: ARASHI_100, lineupRates: PINZORO_100 });
-    const afterParent = applyVerifiedRollToRound(
+    const afterChild = applyVerifiedRollToRound(
       createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
       [4, 4, 5],
-      { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
-      1,
-    );
-    if (!afterParent.accepted) throw new Error("expected parent roll");
-    const afterChild = applyVerifiedRollToRound(
-      afterParent.state,
-      [1, 1, 1],
       { roundNo: 1, actorParticipantId: P2, rollIndex: 0 },
       1,
     );
     if (!afterChild.accepted) throw new Error("expected child roll");
+    const afterParent = applyVerifiedRollToRound(
+      afterChild.state,
+      [1, 1, 1],
+      { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
+      1,
+    );
+    if (!afterParent.accepted) throw new Error("expected parent roll");
 
     const externalService: OnlineChinchiroService = {
       requestRoll: vi.fn(async (input) => ({
@@ -311,8 +313,8 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
           attemptKey: input.attemptKey,
           dice: [4, 4, 5] as const,
           hand: evaluateHand([4, 4, 5]),
-          nextRoundState: afterParent.state,
-          nextTurnPlayerId: P2,
+          nextRoundState: afterChild.state,
+          nextTurnPlayerId: P1,
           settled: false,
           chipDeltas: {},
         },
@@ -322,12 +324,12 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
         resolution: {
           rollId: input.rollId,
           sessionId: input.sessionId,
-          attempt: { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
+          attempt: { roundNo: 1, actorParticipantId: P2, rollIndex: 0 },
           attemptKey: input.attemptKey,
           dice: [4, 4, 5] as const,
           hand: evaluateHand([4, 4, 5]),
-          nextRoundState: afterParent.state,
-          nextTurnPlayerId: P2,
+          nextRoundState: afterChild.state,
+          nextTurnPlayerId: P1,
           settled: false,
           chipDeltas: {},
         },
@@ -336,40 +338,44 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
       applyRemoteRoll: vi.fn(async () => ({
         accepted: true as const,
         resolution: {
-          rollId: `remote:1:${P2}:0`,
+          rollId: `remote:1:${P1}:0`,
           sessionId: "session-1",
-          attempt: { roundNo: 1, actorParticipantId: P2, rollIndex: 0 },
-          attemptKey: `1:${P2}:0`,
+          attempt: { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
+          attemptKey: `1:${P1}:0`,
           dice: [1, 1, 1] as const,
           hand: evaluateHand([1, 1, 1]),
-          nextRoundState: afterChild.state,
+          nextRoundState: afterParent.state,
           nextTurnPlayerId: null,
           settled: true,
-          chipDeltas: afterChild.state.chipDeltas,
+          chipDeltas: afterParent.state.chipDeltas,
         },
         settlementTriggered: false,
       })),
       resetPending: vi.fn(),
     };
 
-    const h = createBridgeForBoundary({ snapshot: snap, service: externalService });
-    const rolled = await h.bridge.requestMyRoll(`1:${P1}:0`);
-    expect(await h.bridge.commitMyRoll(`1:${P1}:0`, rolled?.rollId ?? "")).toBe(true);
+    const h = createBridgeForBoundary({
+      snapshot: snap,
+      selfParticipantId: P2,
+      service: externalService,
+    });
+    const rolled = await h.bridge.requestMyRoll(`1:${P2}:0`);
+    expect(await h.bridge.commitMyRoll(`1:${P2}:0`, rolled?.rollId ?? "")).toBe(true);
     expect(h.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
     expect(h.trackedRoundRef.current?.chinchiroRolls).toEqual([
-      { actorParticipantId: P1, rollIndex: 0, dice: [4, 4, 5] },
+      { actorParticipantId: P2, rollIndex: 0, dice: [4, 4, 5] },
     ]);
 
     const midPayload = buildOnlineChinchiroStateSyncPayload(h.trackedRoundRef.current);
     if (!midPayload) throw new Error("expected mid payload");
-    const peer = createBridgeForBoundary({ snapshot: snap, isHost: false, selfParticipantId: P2 });
+    const peer = createBridgeForBoundary({ snapshot: snap, isHost: false, selfParticipantId: P1 });
     expect(peer.bridge.applyStateSync(midPayload)).toBe(true);
     expect(peer.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
     expect(peer.trackedRoundRef.current?.chinchiroRolls).toEqual(midPayload.rolls);
 
     expect(
       await h.bridge.applyRemoteRoll({
-        actorParticipantId: P2,
+        actorParticipantId: P1,
         roundNo: 1,
         rollIndex: 0,
         dice: [1, 1, 1],
@@ -387,7 +393,7 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] }],
+        rolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [1, 3, 5] }],
       }),
     ).toBe(true);
 
@@ -441,7 +447,7 @@ describe("online chinchiro rejoin boundary: rate healing and external service", 
     expect(setError).toHaveBeenCalled();
     expect(h.trackedRoundRef.current?.chinchiroRates).toEqual(PINZORO_100);
     expect(h.trackedRoundRef.current?.chinchiroRolls).toEqual([
-      { actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] },
+      { actorParticipantId: P2, rollIndex: 0, dice: [1, 3, 5] },
     ]);
   });
 });

@@ -257,7 +257,10 @@ describe("online chinchiro review r9 regressions", () => {
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 2, 3] }],
+        rolls: [
+          { actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] },
+          { actorParticipantId: P1, rollIndex: 0, dice: [1, 2, 3] },
+        ],
       }),
     ).toBe(true);
     await h.flushSettlements();
@@ -290,9 +293,21 @@ describe("online chinchiro review r9 regressions", () => {
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] }],
+        rolls: [
+          { actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] },
+          { actorParticipantId: P1, rollIndex: 0, dice: [1, 3, 5] },
+        ],
       }),
     ).toBe(true);
+    const parentTurnKey = resolveActiveChinchiroTurnMeta(h.trackedRoundRef.current).turnKey;
+    if (!parentTurnKey) throw new Error("expected parent turnKey");
+    for (const participantId of [P1, P2]) {
+      h.turnBannerGateRef.current = recordOnlineTurnBannerAck(h.turnBannerGateRef.current, {
+        turnKey: parentTurnKey,
+        participantId,
+        requiredParticipantIds: [P1, P2],
+      });
+    }
 
     const rolled = await h.bridge.requestMyRoll(`1:${P1}:1`);
     expect(rolled).not.toBeNull();
@@ -319,13 +334,13 @@ describe("online chinchiro review r9 regressions", () => {
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [4, 4, 5] }],
+        rolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [4, 4, 5] }],
       }),
     ).toBe(true);
 
     expect(
       await h.bridge.applyRemoteRoll({
-        actorParticipantId: P2,
+        actorParticipantId: P1,
         roundNo: 1,
         rollIndex: 0,
         dice: [4, 5, 6],
@@ -363,7 +378,10 @@ describe("online chinchiro review r9 regressions", () => {
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 2, 3] }],
+        rolls: [
+          { actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] },
+          { actorParticipantId: P1, rollIndex: 0, dice: [1, 2, 3] },
+        ],
       }),
     ).toBe(true);
     expect(h.recordOnlineRound).not.toHaveBeenCalled();
@@ -391,12 +409,12 @@ describe("online chinchiro review r9 regressions", () => {
   it("再生で復元された投数(rollsUsed>0)だけでは全員タップ確認が解除されず、実際の全員確認が揃うまで投球できない", async () => {
     const peer = createHarness({
       isHost: true,
-      selfParticipantId: P2,
+      selfParticipantId: P1,
       acknowledgedIds: [P1, P2],
     });
     expect(
       await peer.bridge.applyRemoteRoll({
-        actorParticipantId: P1,
+        actorParticipantId: P2,
         roundNo: 1,
         rollIndex: 0,
         dice: [1, 3, 5],
@@ -407,7 +425,7 @@ describe("online chinchiro review r9 regressions", () => {
 
     const rejoined = createHarness({
       isHost: false,
-      selfParticipantId: P1,
+      selfParticipantId: P2,
       acknowledgedIds: [],
       rollDice: () => [4, 5, 6],
     });
@@ -423,7 +441,7 @@ describe("online chinchiro review r9 regressions", () => {
       {
         turnKey,
         requiredParticipantIds: meta.requiredParticipantIds,
-        selfParticipantId: P1,
+        selfParticipantId: P2,
       },
     );
     expect(statusWithoutAcks).toEqual({
@@ -433,44 +451,7 @@ describe("online chinchiro review r9 regressions", () => {
       selfAcknowledged: false,
       isReady: false,
     });
-    expect(await rejoined.bridge.requestMyRoll(`1:${P1}:1`)).toBeNull();
-
-    rejoined.turnBannerGateRef.current = recordOnlineTurnBannerAck(
-      rejoined.turnBannerGateRef.current,
-      {
-        turnKey,
-        participantId: P1,
-        requiredParticipantIds: meta.requiredParticipantIds,
-      },
-    );
-    expect(await rejoined.bridge.requestMyRoll(`1:${P1}:1`)).toBeNull();
-
-    const peerHasRecordedAck = hasRecordedOnlineTurnBannerAck(peer.turnBannerGateRef.current, {
-      turnKey,
-      participantId: P2,
-      requiredParticipantIds: meta.requiredParticipantIds,
-    });
-    expect(peerHasRecordedAck).toBe(true);
-    expect(
-      resolveChinchiroSyncRequestReplies({
-        trackedRound: peer.trackedRoundRef.current,
-        requestRoundNo: 1,
-        requesterParticipantId: P1,
-        selfParticipantId: P2,
-        roomParticipantIds: [P1, P2],
-        hasRecordedSelfAck: peerHasRecordedAck,
-      }),
-    ).toEqual({ sendState: true, sendTurnBannerAck: true });
-    expect(
-      shouldReplyToOnlineTurnBannerAck({
-        activeTurnKey: turnKey,
-        eventTurnKey: turnKey,
-        eventParticipantId: P1,
-        selfParticipantId: P2,
-        hasRecordedSelfAck: peerHasRecordedAck,
-        requiredParticipantIds: meta.requiredParticipantIds,
-      }),
-    ).toBe(true);
+    expect(await rejoined.bridge.requestMyRoll(`1:${P2}:1`)).toBeNull();
 
     rejoined.turnBannerGateRef.current = recordOnlineTurnBannerAck(
       rejoined.turnBannerGateRef.current,
@@ -480,29 +461,66 @@ describe("online chinchiro review r9 regressions", () => {
         requiredParticipantIds: meta.requiredParticipantIds,
       },
     );
-    const secondRoll = await rejoined.bridge.requestMyRoll(`1:${P1}:1`);
+    expect(await rejoined.bridge.requestMyRoll(`1:${P2}:1`)).toBeNull();
+
+    const peerHasRecordedAck = hasRecordedOnlineTurnBannerAck(peer.turnBannerGateRef.current, {
+      turnKey,
+      participantId: P1,
+      requiredParticipantIds: meta.requiredParticipantIds,
+    });
+    expect(peerHasRecordedAck).toBe(true);
+    expect(
+      resolveChinchiroSyncRequestReplies({
+        trackedRound: peer.trackedRoundRef.current,
+        requestRoundNo: 1,
+        requesterParticipantId: P2,
+        selfParticipantId: P1,
+        roomParticipantIds: [P1, P2],
+        hasRecordedSelfAck: peerHasRecordedAck,
+      }),
+    ).toEqual({ sendState: true, sendTurnBannerAck: true });
+    expect(
+      shouldReplyToOnlineTurnBannerAck({
+        activeTurnKey: turnKey,
+        eventTurnKey: turnKey,
+        eventParticipantId: P2,
+        selfParticipantId: P1,
+        hasRecordedSelfAck: peerHasRecordedAck,
+        requiredParticipantIds: meta.requiredParticipantIds,
+      }),
+    ).toBe(true);
+
+    rejoined.turnBannerGateRef.current = recordOnlineTurnBannerAck(
+      rejoined.turnBannerGateRef.current,
+      {
+        turnKey,
+        participantId: P1,
+        requiredParticipantIds: meta.requiredParticipantIds,
+      },
+    );
+    const secondRoll = await rejoined.bridge.requestMyRoll(`1:${P2}:1`);
     expect(secondRoll?.dice).toEqual([4, 5, 6]);
-    expect(await rejoined.bridge.commitMyRoll(`1:${P1}:1`, secondRoll?.rollId ?? "")).toBe(true);
+    expect(await rejoined.bridge.commitMyRoll(`1:${P2}:1`, secondRoll?.rollId ?? "")).toBe(true);
   });
 
   it("通常進行では全員確認後に1投目が目なしでも同一手番の確認が維持され2投目が再ロックされない", async () => {
     let rollCount = 0;
     const h = createHarness({
-      isHost: true,
-      selfParticipantId: P1,
+      isHost: false,
+      selfParticipantId: P2,
       acknowledgedIds: [P1, P2],
       rollDice: () => (rollCount++ === 0 ? [1, 3, 5] : [4, 5, 6]),
     });
 
-    const first = await h.bridge.requestMyRoll(`1:${P1}:0`);
+    const first = await h.bridge.requestMyRoll(`1:${P2}:0`);
     expect(first).not.toBeNull();
-    expect(await h.bridge.commitMyRoll(`1:${P1}:0`, first?.rollId ?? "")).toBe(true);
+    expect(await h.bridge.commitMyRoll(`1:${P2}:0`, first?.rollId ?? "")).toBe(true);
     expect(resolveActiveChinchiroTurnMeta(h.trackedRoundRef.current).rollsUsed).toBe(1);
 
-    const second = await h.bridge.requestMyRoll(`1:${P1}:1`);
+    const second = await h.bridge.requestMyRoll(`1:${P2}:1`);
     expect(second?.dice).toEqual([4, 5, 6]);
-    expect(await h.bridge.commitMyRoll(`1:${P1}:1`, second?.rollId ?? "")).toBe(true);
-    expect(h.trackedRoundRef.current?.round.state.phase).toBe("CHILD_TURNS");
+    expect(await h.bridge.commitMyRoll(`1:${P2}:1`, second?.rollId ?? "")).toBe(true);
+    expect(h.trackedRoundRef.current?.round.state.phase).toBe("PARENT_TURN");
   });
 
   it("未検証同期から精算が遮断されても、次局のクリーンな局では順次投球から正常に精算できる", async () => {
@@ -517,7 +535,10 @@ describe("online chinchiro review r9 regressions", () => {
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [1, 2, 3] }],
+        rolls: [
+          { actorParticipantId: P2, rollIndex: 0, dice: [2, 2, 4] },
+          { actorParticipantId: P1, rollIndex: 0, dice: [1, 2, 3] },
+        ],
       }),
     ).toBe(true);
     await h.flushSettlements();
@@ -533,6 +554,14 @@ describe("online chinchiro review r9 regressions", () => {
         state: createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100, maxRolls: 3 }),
       },
     };
+    expect(
+      await h.bridge.applyRemoteRoll({
+        actorParticipantId: P2,
+        roundNo: 2,
+        rollIndex: 0,
+        dice: [2, 2, 4],
+      }),
+    ).toBe(true);
     const meta2 = resolveActiveChinchiroTurnMeta(h.trackedRoundRef.current);
     const turnKey2 = meta2.turnKey;
     if (!turnKey2) throw new Error("expected round 2 turnKey");
@@ -562,17 +591,17 @@ describe("online chinchiro review r9 regressions", () => {
     const afterPartial = applyVerifiedRollToRound(
       createChinchiroRound({ parentId: P1, childIds: [P2], baseBet: 100 }),
       [4, 4, 5],
-      { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
-      1,
-    );
-    if (!afterPartial.accepted) throw new Error("expected partial state");
-    const afterChildSettled = applyVerifiedRollToRound(
-      afterPartial.state,
-      [4, 5, 6],
       { roundNo: 1, actorParticipantId: P2, rollIndex: 0 },
       1,
     );
-    if (!afterChildSettled.accepted) throw new Error("expected settled state");
+    if (!afterPartial.accepted) throw new Error("expected partial state");
+    const afterParentSettled = applyVerifiedRollToRound(
+      afterPartial.state,
+      [4, 5, 6],
+      { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
+      1,
+    );
+    if (!afterParentSettled.accepted) throw new Error("expected settled state");
 
     const ensureSettlementPersisted = vi.fn(async () => ({ persisted: true as const }));
     const externalService: OnlineChinchiroService = {
@@ -587,16 +616,16 @@ describe("online chinchiro review r9 regressions", () => {
       applyRemoteRoll: vi.fn(async () => ({
         accepted: true as const,
         resolution: {
-          rollId: `remote:1:${P2}:0`,
+          rollId: `remote:1:${P1}:0`,
           sessionId: "session-1",
-          attempt: { roundNo: 1, actorParticipantId: P2, rollIndex: 0 },
-          attemptKey: `1:${P2}:0`,
+          attempt: { roundNo: 1, actorParticipantId: P1, rollIndex: 0 },
+          attemptKey: `1:${P1}:0`,
           dice: [4, 5, 6] as const,
           hand: evaluateHand([4, 5, 6]),
-          nextRoundState: afterChildSettled.state,
+          nextRoundState: afterParentSettled.state,
           nextTurnPlayerId: null,
           settled: true,
-          chipDeltas: afterChildSettled.state.chipDeltas,
+          chipDeltas: afterParentSettled.state.chipDeltas,
         },
         settlementTriggered: false,
       })),
@@ -610,12 +639,12 @@ describe("online chinchiro review r9 regressions", () => {
         roundNo: 1,
         parentId: P1,
         childIds: [P2],
-        rolls: [{ actorParticipantId: P1, rollIndex: 0, dice: [4, 4, 5] }],
+        rolls: [{ actorParticipantId: P2, rollIndex: 0, dice: [4, 4, 5] }],
       }),
     ).toBe(true);
     expect(
       await h.bridge.applyRemoteRoll({
-        actorParticipantId: P2,
+        actorParticipantId: P1,
         roundNo: 1,
         rollIndex: 0,
         dice: [4, 5, 6],

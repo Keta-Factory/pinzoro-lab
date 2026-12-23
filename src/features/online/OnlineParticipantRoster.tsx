@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 import { ChipStackView } from "@/components/ChipStackView";
 import { PlayerRoleBadge } from "@/components/PlayerColorBadge";
+import type { ChinchiroHand } from "@/domain/games/chinchiro/rules";
 import {
   type ParticipantTableStatus,
   type RoundLineup,
@@ -8,6 +9,7 @@ import {
 } from "@/domain/session/participation";
 import { resolveParticipantColor, resolveRosterCardColors } from "@/domain/session/playerColors";
 import { PARENT_GOLD_DECORATION } from "@/domain/session/playerColors.data";
+import { formatHandLabel, getHandAccentColor } from "@/features/games/chinchiro/handLabel";
 import type { ParticipantRecord } from "@/infrastructure/db/mappers";
 
 interface OnlineParticipantRosterProps {
@@ -18,6 +20,7 @@ interface OnlineParticipantRosterProps {
   readonly shortageParticipantIds: readonly string[];
   readonly baseBet: number;
   readonly shortageSpectatorIds: readonly string[];
+  readonly confirmedHandsMap?: Readonly<Record<string, ChinchiroHand>>;
 }
 
 function StatusBadge({ status }: { readonly status: ParticipantTableStatus }) {
@@ -41,6 +44,7 @@ export function OnlineParticipantRoster({
   shortageParticipantIds,
   baseBet,
   shortageSpectatorIds,
+  confirmedHandsMap,
 }: OnlineParticipantRosterProps) {
   return (
     <View style={styles.roster}>
@@ -48,6 +52,7 @@ export function OnlineParticipantRoster({
       {participants.map((participant, index) => {
         const isTurn = participant.id === activePlayerId;
         const isParent = participant.id === parentId;
+        const confirmedHand = confirmedHandsMap?.[participant.id];
         const status = resolveParticipantTableStatus({
           participant,
           activeLineup,
@@ -96,6 +101,16 @@ export function OnlineParticipantRoster({
               </View>
               <View style={styles.badges}>
                 <StatusBadge status={status} />
+                {confirmedHand !== undefined && (
+                  <Text
+                    style={[
+                      styles.confirmedHandBadge,
+                      { color: getHandAccentColor(confirmedHand) },
+                    ]}
+                  >
+                    確定役：{formatHandLabel(confirmedHand)}
+                  </Text>
+                )}
                 {showParentDecoration && (
                   <PlayerRoleBadge color={playerColor} playerRole="parent" />
                 )}
@@ -188,6 +203,17 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
+  },
+  confirmedHandBadge: {
+    backgroundColor: "rgba(14, 7, 11, 0.88)",
+    borderWidth: 1,
+    borderColor: "rgba(246, 211, 149, 0.45)",
+    fontSize: 11,
+    fontWeight: "800",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    overflow: "hidden",
   },
   turnBadge: {
     backgroundColor: "rgba(17, 24, 39, 0.9)",

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { PlayerRoleBadge } from "@/components/PlayerColorBadge";
 import type { ActiveRound } from "@/domain/games/activeRound";
@@ -7,14 +8,18 @@ import {
   type OnlineTurnBannerGateStatus,
 } from "@/domain/games/chinchiro/onlineTurnBannerGate";
 import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
-import { createChinchiroTurnBannerDescriptor } from "@/domain/games/chinchiro/turnBanner";
+import {
+  createChinchiroTurnBannerDescriptor,
+  type TurnBannerConfirmedHand,
+} from "@/domain/games/chinchiro/turnBanner";
 import {
   resolveParticipantColorById,
   resolvePlayerColorBySeatIndex,
 } from "@/domain/session/playerColors";
 import { PARENT_GOLD_DECORATION, type PlayerColorToken } from "@/domain/session/playerColors.data";
 import { BlackjackTableView } from "@/features/games/blackjack/BlackjackTableView";
-import { formatHandLabel, getHandAccentColor } from "@/features/games/chinchiro/handLabel";
+import { ChinchiroConfirmedHandsStrip } from "@/features/games/chinchiro/ChinchiroConfirmedHandsStrip";
+import { buildChinchiroConfirmedChildHands } from "@/features/games/chinchiro/confirmedHands";
 import { SlotMachineRenderer } from "@/features/games/chinchiro/renderers/slot/SlotMachineRenderer";
 import type {
   AuthoritativeRollCommitHandler,
@@ -118,19 +123,6 @@ function ChinchiroCompactTurnBar({
           残り{remainingRolls}回
         </Text>
       </View>
-      {activeRound.state.parentHand && (
-        <View style={styles.parentHandPill}>
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.parentHandText,
-              { color: getHandAccentColor(activeRound.state.parentHand) },
-            ]}
-          >
-            親：{formatHandLabel(activeRound.state.parentHand)}
-          </Text>
-        </View>
-      )}
     </View>
   );
 }
@@ -206,6 +198,7 @@ function TurnCardContent({
 function resolveOnlineChinchiroMeta(
   activeRound: ActiveRound,
   activeRoundNo: number | undefined,
+  participants: readonly ParticipantRecord[],
   isSettled: boolean,
   activePlayer: ParticipantRecord | undefined,
 ) {
@@ -215,28 +208,35 @@ function resolveOnlineChinchiroMeta(
       isParentTurn: false,
       remainingRolls: undefined,
       tableLabel: undefined,
+      confirmedChildHands: [],
       turnBanner: null,
     };
   }
-  const { phase, parentHand, maxRolls, rollsUsed } = activeRound.state;
+  const { phase, activeChildIndex, childIds, childHands, maxRolls, rollsUsed } = activeRound.state;
   const isActiveChinchiro = !isSettled && phase !== "SETTLED";
   const isParentTurn = isActiveChinchiro && phase === "PARENT_TURN";
   let tableLabel: string | undefined;
   if (isActiveChinchiro) {
     tableLabel = isParentTurn ? PARENT_GOLD_DECORATION.roleLabel : "子";
   }
+  const confirmedChildHands = buildChinchiroConfirmedChildHands({
+    childIds,
+    childHands,
+    participants,
+  });
   return {
     isActiveChinchiro,
     isParentTurn,
     remainingRolls: isActiveChinchiro ? maxRolls - rollsUsed : undefined,
     tableLabel,
+    confirmedChildHands,
     turnBanner: isActiveChinchiro
       ? createChinchiroTurnBannerDescriptor({
           roundNo: activeRoundNo ?? 1,
           phase,
           activePlayer,
-          parentHandLabel: parentHand ? formatHandLabel(parentHand) : undefined,
-          parentHandAccentColor: parentHand ? getHandAccentColor(parentHand) : undefined,
+          activeChildIndex,
+          confirmedHands: confirmedChildHands,
         })
       : null,
   };
@@ -251,6 +251,30 @@ function resolveOnlineTurnBannerWaiting(
     waitingForOthers,
     waitingGuideText: waitingForOthers ? formatOnlineTurnBannerWaitingText(gateStatus) : undefined,
   };
+}
+
+function wrapOnlineTurnCard(input: {
+  readonly turnCardView: ReactNode;
+  readonly isActiveChinchiro: boolean;
+  readonly isParentTurn: boolean;
+  readonly confirmedChildHands: readonly TurnBannerConfirmedHand[];
+}) {
+  const { turnCardView, isActiveChinchiro, isParentTurn, confirmedChildHands } = input;
+  const wrappedTurnCard =
+    isActiveChinchiro && isParentTurn ? (
+      <View style={[styles.parentGoldOuterBar, styles.parentGoldGlow]}>{turnCardView}</View>
+    ) : (
+      turnCardView
+    );
+  if (!isActiveChinchiro || confirmedChildHands.length === 0) {
+    return wrappedTurnCard;
+  }
+  return (
+    <View style={styles.turnBarStack}>
+      {wrappedTurnCard}
+      <ChinchiroConfirmedHandsStrip confirmedHands={confirmedChildHands} />
+    </View>
+  );
 }
 
 export function OnlineActiveRoundSection({
@@ -273,8 +297,14 @@ export function OnlineActiveRoundSection({
   onBlackjackAction,
   onFinishGame,
 }: OnlineActiveRoundSectionProps) {
-  const { isActiveChinchiro, isParentTurn, remainingRolls, tableLabel, turnBanner } =
-    resolveOnlineChinchiroMeta(activeRound, activeRoundNo, isSettled, activePlayer);
+  const {
+    isActiveChinchiro,
+    isParentTurn,
+    remainingRolls,
+    tableLabel,
+    confirmedChildHands,
+    turnBanner,
+  } = resolveOnlineChinchiroMeta(activeRound, activeRoundNo, participants, isSettled, activePlayer);
   const activePlayerColor =
     resolveParticipantColorById(participants, activePlayer?.id) ??
     resolvePlayerColorBySeatIndex(activePlayer?.seatOrder ?? 0);
@@ -315,11 +345,12 @@ export function OnlineActiveRoundSection({
 
   return (
     <>
-      {isActiveChinchiro && isParentTurn ? (
-        <View style={[styles.parentGoldOuterBar, styles.parentGoldGlow]}>{turnCardView}</View>
-      ) : (
-        turnCardView
-      )}
+      {wrapOnlineTurnCard({
+        turnCardView,
+        isActiveChinchiro,
+        isParentTurn,
+        confirmedChildHands,
+      })}
 
       {activeRound.gameType === "chinchiro" ? (
         <View style={styles.slotStageExpand}>
@@ -365,6 +396,9 @@ export function OnlineActiveRoundSection({
 }
 
 const styles = StyleSheet.create({
+  turnBarStack: {
+    gap: 6,
+  },
   badge: {
     color: "#D4AF37",
     fontSize: 11,
@@ -463,18 +497,6 @@ const styles = StyleSheet.create({
     color: "#9CA3AF",
     fontSize: 12,
     fontWeight: "700",
-  },
-  parentHandPill: {
-    backgroundColor: "rgba(14, 7, 11, 0.84)",
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    flexShrink: 0,
-  },
-  parentHandText: {
-    flexShrink: 0,
-    fontSize: 12,
-    fontWeight: "800",
   },
   waitingText: {
     color: "#9CA3AF",

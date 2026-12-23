@@ -10,17 +10,17 @@ appId: com.ku74n1.pinzorolab
 # TurnChangeBannerOverlay は accessibilityViewIsModal かつ 280ms ガード後に enabled: true となる
 - extendedWaitUntil:
     visible:
-      text: "NEXT PLAYER 親 .+。.*TAP TO (START|CONFIRM)"
+      text: "NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)"
       enabled: true
     timeout: 15000
-- takeScreenshot: 05-turn-banner-parent
+- takeScreenshot: 05-turn-banner-child
 - tapOn:
-    text: "NEXT PLAYER 親 .+。.*TAP TO (START|CONFIRM)"
+    text: "NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)"
     enabled: true
     point: "50%,50%"
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
-    notVisible: "NEXT PLAYER 親 .+。.*TAP TO (START|CONFIRM)"
+    notVisible: "NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)"
     timeout: 10000
 - scrollUntilVisible:
     element: ".*親：.*"
@@ -31,16 +31,16 @@ appId: com.ku74n1.pinzorolab
       text: "スタートレバーを引く"
       enabled: true
     timeout: 10000
-- takeScreenshot: 06-parent-turn-ready
+- takeScreenshot: 06-child-turn-ready
 - evalScript: ${output.bet = false}
-- evalScript: ${output.sawChildBanner = false}
-- evalScript: ${output.childBannerLabel = ""}
+- evalScript: ${output.sawParentBanner = false}
+- evalScript: ${output.parentBannerLabel = ""}
 - evalScript: ${output.same = 0}
 - evalScript: ${output.action = ""}
 - repeat:
-    times: 120
+    times: 180
     while:
-      true: ${!output.sawChildBanner && Date.now() < output.deadline}
+      true: ${!output.sawParentBanner && Date.now() < output.deadline}
     commands:
       - runFlow:
           when:
@@ -53,16 +53,16 @@ appId: com.ku74n1.pinzorolab
             - tapOn: "全員デフォルトBET.*で即開始"
             - extendedWaitUntil:
                 visible:
-                  text: "NEXT PLAYER 親 .+。.*TAP TO (START|CONFIRM)"
+                  text: "NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)"
                   enabled: true
                 timeout: 15000
             - tapOn:
-                text: "NEXT PLAYER 親 .+。.*TAP TO (START|CONFIRM)"
+                text: "NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)"
                 enabled: true
                 point: "50%,50%"
                 waitToSettleTimeoutMs: 500
             - extendedWaitUntil:
-                notVisible: "NEXT PLAYER 親 .+。.*TAP TO (START|CONFIRM)"
+                notVisible: "NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)"
                 timeout: 10000
             - scrollUntilVisible:
                 element: ".*親：.*"
@@ -88,25 +88,11 @@ appId: com.ku74n1.pinzorolab
       - evalScript: ${output.isNextRound = output.action.startsWith("次の局へ")}
       - runFlow:
           when:
-            true: ${output.isChildBanner}
+            true: ${output.isParentBanner}
           commands:
-            - evalScript: ${output.childBannerLabel = output.action}
-            - evalScript: ${console.log("childBanner=" + output.action)}
-            - takeScreenshot: 07-turn-banner-child
-            - tapOn:
-                text: "NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)"
-                enabled: true
-                point: "50%,50%"
-                waitToSettleTimeoutMs: 500
-            - extendedWaitUntil:
-                notVisible: "NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)"
-                timeout: 10000
-            - evalScript: ${output.sawChildBanner = true}
-      - runFlow:
-          when:
-            true: ${output.isParentBanner && !output.sawChildBanner && Date.now() < output.deadline}
-          commands:
-            - assertTrue: ${output.same < 4}
+            - evalScript: ${output.parentBannerLabel = output.action}
+            - evalScript: ${console.log("parentBanner=" + output.action)}
+            - takeScreenshot: 07-turn-banner-parent
             - tapOn:
                 text: "NEXT PLAYER 親 .+。.*TAP TO (START|CONFIRM)"
                 enabled: true
@@ -115,16 +101,30 @@ appId: com.ku74n1.pinzorolab
             - extendedWaitUntil:
                 notVisible: "NEXT PLAYER 親 .+。.*TAP TO (START|CONFIRM)"
                 timeout: 10000
+            - evalScript: ${output.sawParentBanner = true}
       - runFlow:
           when:
-            true: ${output.isFreeze && !output.sawChildBanner && Date.now() < output.deadline}
+            true: ${output.isChildBanner && !output.sawParentBanner && Date.now() < output.deadline}
+          commands:
+            - assertTrue: ${output.same < 4}
+            - tapOn:
+                text: "NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)"
+                enabled: true
+                point: "50%,50%"
+                waitToSettleTimeoutMs: 500
+            - extendedWaitUntil:
+                notVisible: "NEXT PLAYER 子 .+。.*TAP TO (START|CONFIRM)"
+                timeout: 10000
+      - runFlow:
+          when:
+            true: ${output.isFreeze && !output.sawParentBanner && Date.now() < output.deadline}
           commands:
             - extendedWaitUntil:
                 notVisible: "プレミアムフリーズ演出"
                 timeout: 12000
       - runFlow:
           when:
-            true: ${output.isCutin && !output.sawChildBanner && Date.now() < output.deadline}
+            true: ${output.isCutin && !output.sawParentBanner && Date.now() < output.deadline}
           commands:
             - assertTrue: ${output.same < 8}
             - tapOn:
@@ -135,7 +135,7 @@ appId: com.ku74n1.pinzorolab
                 optional: true
       - runFlow:
           when:
-            true: ${!output.isChildBanner && !output.isParentBanner && !output.isCutin && !output.isFreeze && !output.sawChildBanner && Date.now() < output.deadline}
+            true: ${!output.isChildBanner && !output.isParentBanner && !output.isCutin && !output.isFreeze && !output.sawParentBanner && Date.now() < output.deadline}
           commands:
             - assertTrue: ${output.same < 4}
             - runFlow:
@@ -165,12 +165,12 @@ appId: com.ku74n1.pinzorolab
             - evalScript: ${output.bet = output.isNextRound}
             - evalScript: ${console.log("action=" + output.action)}
 - assertTrue:
-    condition: ${output.sawChildBanner && output.childBannerLabel.includes("親の役 ")}
-    label: "親の役確定後に子プレイヤーの交代バナーを確認しタップで閉じられた"
+    condition: ${output.sawParentBanner && output.parentBannerLabel.includes("子の役 ")}
+    label: "子全員の役確定後に親プレイヤーの交代バナーを確認しタップで閉じられた"
 - assertNotVisible: "表示エラーが発生しました"
 - extendedWaitUntil:
     visible:
       text: "スタートレバーを引く"
       enabled: true
     timeout: 10000
-- takeScreenshot: 08-child-turn-ready
+- takeScreenshot: 08-parent-turn-ready
