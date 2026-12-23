@@ -284,7 +284,7 @@ jobs:
       - name: Restore cached Simulator Debug .app
         id: app_cache
         if: steps.meta.outputs.force_rebuild != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ steps.meta.outputs.app_cache_dir }}
           key: ${{ steps.cache_key.outputs.base_key }}-
@@ -347,7 +347,7 @@ jobs:
       - name: Save Simulator Debug .app cache
         if: steps.build_app.outcome == 'success'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ steps.meta.outputs.app_cache_dir }}
           key: ${{ steps.cache_key.outputs.base_key }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -380,7 +380,7 @@ jobs:
 
       - name: Cache Maestro CLI
         id: maestro_cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.maestro
           key: maestro-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.MAESTRO_VERSION }}
