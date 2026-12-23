@@ -9,8 +9,8 @@ import {
   syncOnlineTurnBannerGate,
 } from "@/domain/games/chinchiro/onlineTurnBannerGate";
 
-const TURN_1 = "1:PARENT_TURN:p1";
-const TURN_2 = "1:CHILD_TURNS:p2";
+const TURN_1 = "1:CHILD_TURNS:p2";
+const TURN_2 = "1:PARENT_TURN:p1";
 const THREE_PLAYERS = ["p1", "p2", "p3"] as const;
 
 describe("onlineTurnBannerGate", () => {
@@ -459,7 +459,7 @@ describe("onlineTurnBannerGate", () => {
     ).toBe(false);
 
     let buffered = unacked;
-    for (let i = 1; i <= 6; i += 1) {
+    for (let i = 2; i <= 7; i += 1) {
       buffered = recordOnlineTurnBannerAck(buffered, {
         turnKey: `${i}:CHILD_TURNS:p2`,
         participantId: "p1",
@@ -467,8 +467,8 @@ describe("onlineTurnBannerGate", () => {
       });
     }
     expect(Object.keys(buffered.pendingAcksByTurnKey)).toHaveLength(4);
-    expect(buffered.pendingAcksByTurnKey["1:CHILD_TURNS:p2"]).toBeUndefined();
-    expect(buffered.pendingAcksByTurnKey["6:CHILD_TURNS:p2"]).toEqual(["p1"]);
+    expect(buffered.pendingAcksByTurnKey["2:CHILD_TURNS:p2"]).toBeUndefined();
+    expect(buffered.pendingAcksByTurnKey["7:CHILD_TURNS:p2"]).toEqual(["p1"]);
   });
 
   it("18人(親1・子17)や局間・人数増加時の次ターン先行到着ACKが切り捨てられずsync時に全員合流する", () => {

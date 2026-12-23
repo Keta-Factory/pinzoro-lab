@@ -213,7 +213,7 @@ describe("onlineRoomHelpers", () => {
       cycleNo: 1,
       gameType: "chinchiro" as const,
       parentId: "p1",
-      childIds: ["p2"],
+      childIds: ["p2", "p3"],
       baseBet: 100,
     };
     const initial: TrackedActiveRound = {
@@ -221,7 +221,7 @@ describe("onlineRoomHelpers", () => {
       cycleNo: 1,
       round: {
         gameType: "chinchiro",
-        state: createChinchiroRound({ parentId: "p1", childIds: ["p2"], baseBet: 100 }),
+        state: createChinchiroRound({ parentId: "p1", childIds: ["p2", "p3"], baseBet: 100 }),
       },
     };
     expect(shouldPreserveActiveChinchiroRound(initial, lineup)).toBe(false);
@@ -231,40 +231,51 @@ describe("onlineRoomHelpers", () => {
       round: {
         gameType: "chinchiro",
         state: applyRollToRound(
-          createChinchiroRound({ parentId: "p1", childIds: ["p2"], baseBet: 100 }),
+          createChinchiroRound({ parentId: "p1", childIds: ["p2", "p3"], baseBet: 100 }),
           [1, 2, 4],
         ),
       },
     };
     expect(shouldPreserveActiveChinchiroRound(rolledOnce, lineup)).toBe(true);
 
-    const childTurn: TrackedActiveRound = {
+    const secondChildTurnState = applyRollToRound(
+      createChinchiroRound({ parentId: "p1", childIds: ["p2", "p3"], baseBet: 100 }),
+      [2, 2, 5],
+    );
+    const secondChildTurn: TrackedActiveRound = {
       ...initial,
       round: {
         gameType: "chinchiro",
-        state: applyRollToRound(
-          createChinchiroRound({ parentId: "p1", childIds: ["p2"], baseBet: 100 }),
-          [2, 2, 5],
-        ),
+        state: secondChildTurnState,
       },
     };
-    expect(shouldPreserveActiveChinchiroRound(childTurn, lineup)).toBe(true);
-    expect(shouldPreserveActiveChinchiroRound(childTurn, { ...lineup, roundNo: 2 })).toBe(false);
-    expect(shouldPreserveActiveChinchiroRound(childTurn, { ...lineup, childIds: ["p3"] })).toBe(
-      false,
-    );
+    expect(shouldPreserveActiveChinchiroRound(secondChildTurn, lineup)).toBe(true);
+
+    const parentTurn: TrackedActiveRound = {
+      ...initial,
+      round: {
+        gameType: "chinchiro",
+        state: applyRollToRound(secondChildTurnState, [3, 3, 4]),
+      },
+    };
+    expect(shouldPreserveActiveChinchiroRound(parentTurn, lineup)).toBe(true);
+    expect(shouldPreserveActiveChinchiroRound(parentTurn, { ...lineup, roundNo: 2 })).toBe(false);
+    expect(
+      shouldPreserveActiveChinchiroRound(parentTurn, { ...lineup, childIds: ["p3", "p2"] }),
+    ).toBe(false);
   });
 
   it("needsSettlementFlushBeforeSwitch は未保存精算済み局とpendingSettlementを検知する", () => {
+    const afterChild = applyRollToRound(
+      createChinchiroRound({ parentId: "p1", childIds: ["p2"], baseBet: 100 }),
+      [2, 2, 4],
+    );
     const settledRound: TrackedActiveRound = {
       roundNo: 1,
       cycleNo: 1,
       round: {
         gameType: "chinchiro",
-        state: applyRollToRound(
-          createChinchiroRound({ parentId: "p1", childIds: ["p2"], baseBet: 100 }),
-          [1, 1, 1],
-        ),
+        state: applyRollToRound(afterChild, [1, 1, 1]),
       },
     };
 

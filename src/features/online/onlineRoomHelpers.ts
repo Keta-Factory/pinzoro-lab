@@ -5,6 +5,7 @@ import {
   hasUnverifiedChinchiroSyncHistory,
   type TrackedActiveRound,
 } from "@/domain/games/chinchiro/onlineRollSync";
+import { hasChinchiroRoundStarted } from "@/domain/games/chinchiro/roundState";
 import { isValidOnlineLineupForParticipants } from "@/domain/session/onlineRoundSync";
 import { isFixedBetShortageAmount, type RoundLineup } from "@/domain/session/participation";
 import type { GameType } from "@/domain/session/session";
@@ -110,7 +111,7 @@ export function shouldPreserveActiveChinchiroRound(
   ) {
     return false;
   }
-  return state.rollsUsed > 0 || state.phase !== "PARENT_TURN";
+  return hasChinchiroRoundStarted(state);
 }
 
 export function isStillCurrentSettledRound(

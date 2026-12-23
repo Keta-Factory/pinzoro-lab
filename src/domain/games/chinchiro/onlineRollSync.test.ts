@@ -26,6 +26,14 @@ function makeActiveChinchiro(parentId = "p1"): ChinchiroActiveRound {
   };
 }
 
+function settleChinchiro(round: ChinchiroActiveRound): ChinchiroActiveRound["state"] {
+  let state = round.state;
+  for (let i = 0; i < state.childIds.length; i += 1) {
+    state = applyRollToRound(state, [2, 2, 4]);
+  }
+  return applyRollToRound(state, [1, 1, 1]);
+}
+
 describe("onlineRollSync", () => {
   it("精算直後にDBのroundCountが増えてもSETTLED画面を維持し、進行中ラウンドの局ズレは新局へ更新する", () => {
     const round1Chinchiro = makeActiveChinchiro("p1");
@@ -41,7 +49,7 @@ describe("onlineRollSync", () => {
       roundNo: 1,
       round: {
         gameType: "chinchiro",
-        state: applyRollToRound(round1Chinchiro.state, [1, 1, 1]),
+        state: settleChinchiro(round1Chinchiro),
       },
     };
     const keptAfterDbIncrement = resolveTrackedRoundForSnapshot(
@@ -73,22 +81,22 @@ describe("onlineRollSync", () => {
 
     expect(
       resolveSubmittedRollAttempt({
-        selfParticipantId: "p1",
+        selfParticipantId: "p2",
         trackedRound: tracked,
-        attemptKey: "2:p1:0",
+        attemptKey: "2:p2:0",
       }),
-    ).toEqual({ roundNo: 2, actorParticipantId: "p1", rollIndex: 0 });
+    ).toEqual({ roundNo: 2, actorParticipantId: "p2", rollIndex: 0 });
 
     expect(
       resolveSubmittedRollAttempt({
-        selfParticipantId: "p1",
+        selfParticipantId: "p2",
         trackedRound: tracked,
       }),
-    ).toEqual({ roundNo: 2, actorParticipantId: "p1", rollIndex: 0 });
+    ).toEqual({ roundNo: 2, actorParticipantId: "p2", rollIndex: 0 });
 
     expect(
       resolveSubmittedRollAttempt({
-        selfParticipantId: "p1",
+        selfParticipantId: "p2",
         trackedRound: tracked,
         attemptKey: "",
       }),
@@ -96,15 +104,15 @@ describe("onlineRollSync", () => {
 
     expect(
       resolveSubmittedRollAttempt({
-        selfParticipantId: "p1",
+        selfParticipantId: "p2",
         trackedRound: tracked,
-        attemptKey: "2:p2:0",
+        attemptKey: "2:p1:0",
       }),
     ).toBeNull();
 
     expect(
       resolveSubmittedRollAttempt({
-        selfParticipantId: "p1",
+        selfParticipantId: "p2",
         trackedRound: tracked,
         attemptKey: "broken",
       }),
@@ -114,14 +122,14 @@ describe("onlineRollSync", () => {
       roundNo: 2,
       round: {
         gameType: "chinchiro",
-        state: applyRollToRound(chinchiroRound.state, [1, 1, 1]),
+        state: settleChinchiro(chinchiroRound),
       },
     };
     expect(
       resolveSubmittedRollAttempt({
-        selfParticipantId: "p1",
+        selfParticipantId: "p2",
         trackedRound: settled,
-        attemptKey: "2:p1:0",
+        attemptKey: "2:p2:0",
       }),
     ).toBeNull();
 
@@ -173,7 +181,7 @@ describe("onlineRollSync", () => {
       cycleNo: 1,
       round: {
         gameType: "chinchiro",
-        state: applyRollToRound(makeActiveChinchiro("p1").state, [1, 1, 1]),
+        state: settleChinchiro(makeActiveChinchiro("p1")),
       },
     };
     const advancedFromDbLineup = resolveTrackedRoundForSnapshot(
@@ -197,7 +205,7 @@ describe("onlineRollSync", () => {
       cycleNo: 1,
       round: {
         gameType: "chinchiro",
-        state: applyRollToRound(makeActiveChinchiro("p1").state, [1, 1, 1]),
+        state: settleChinchiro(makeActiveChinchiro("p1")),
       },
     };
 

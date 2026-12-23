@@ -5,7 +5,7 @@ import {
   resolveMatchup,
 } from "@/domain/games/chinchiro/rules";
 
-type ChinchiroRoundPhase = "PARENT_TURN" | "CHILD_TURNS" | "SETTLED";
+type ChinchiroRoundPhase = "CHILD_TURNS" | "PARENT_TURN" | "SETTLED";
 
 export const MAX_CHINCHIRO_ROLLS_PER_TURN = 5;
 
@@ -54,7 +54,7 @@ export function createChinchiroRound(input: CreateChinchiroRoundInput): Chinchir
     baseBet: input.baseBet,
     childBets: resolvedChildBets,
     maxRolls: input.maxRolls ?? 3,
-    phase: "PARENT_TURN",
+    phase: "CHILD_TURNS",
     activeChildIndex: 0,
     rollsUsed: 0,
     parentHand: null,
@@ -63,40 +63,26 @@ export function createChinchiroRound(input: CreateChinchiroRoundInput): Chinchir
   };
 }
 
-function settleImmediateForParent(
-  state: ChinchiroRoundState,
-  parentHand: ChinchiroHand,
-): ChinchiroRoundState {
-  const deltas: Record<string, number> = { [state.parentId]: 0 };
-  const parentWon = parentHand.kind === "PINZORO";
-
-  for (const childId of state.childIds) {
-    const childBet = state.childBets[childId] ?? state.baseBet;
-    const transfer = childBet * parentHand.multiplier;
-    deltas[childId] = parentWon ? -transfer : transfer;
-    deltas[state.parentId] = (deltas[state.parentId] ?? 0) + (parentWon ? transfer : -transfer);
-  }
-
-  return {
-    ...state,
-    phase: "SETTLED",
-    parentHand,
-    rollsUsed: 0,
-    chipDeltas: deltas,
-  };
+export function hasChinchiroRoundStarted(state: ChinchiroRoundState): boolean {
+  return state.phase !== "CHILD_TURNS" || state.activeChildIndex > 0 || state.rollsUsed > 0;
 }
 
-function settleAllChildren(
-  state: ChinchiroRoundState,
-  parentHand: ChinchiroHand,
-  childHands: Readonly<Record<string, ChinchiroHand>>,
-): ChinchiroRoundState {
+function settleRound(state: ChinchiroRoundState, parentHand: ChinchiroHand): ChinchiroRoundState {
+  if (state.childIds.length === 0) {
+    throw new Error("不正なラウンド状態です");
+  }
   const deltas: Record<string, number> = { [state.parentId]: 0 };
 
   for (const childId of state.childIds) {
-    const childHand = childHands[childId];
-    if (!childHand) continue;
-    const childBet = state.childBets[childId] ?? state.baseBet;
+    const childHand = Object.hasOwn(state.childHands, childId)
+      ? state.childHands[childId]
+      : undefined;
+    if (!childHand) {
+      throw new Error("不正なラウンド状態です");
+    }
+    const childBet = Object.hasOwn(state.childBets, childId)
+      ? (state.childBets[childId] ?? state.baseBet)
+      : state.baseBet;
     const result = resolveMatchup(parentHand, childHand, childBet);
     deltas[childId] = result.childChipDelta;
     deltas[state.parentId] = (deltas[state.parentId] ?? 0) + result.parentChipDelta;
@@ -105,7 +91,7 @@ function settleAllChildren(
   return {
     ...state,
     phase: "SETTLED",
-    childHands,
+    parentHand,
     rollsUsed: 0,
     chipDeltas: deltas,
   };
@@ -119,24 +105,46 @@ export function applyRollToRound(state: ChinchiroRoundState, dice: DiceRoll): Ch
   const hand = evaluateHand(dice);
   const nextRollsUsed = state.rollsUsed + 1;
 
-  if (state.phase === "PARENT_TURN") {
+  if (state.phase === "CHILD_TURNS") {
+    const activeChildId = state.childIds[state.activeChildIndex];
+    if (!activeChildId) {
+      throw new Error("不正なラウンド状態です");
+    }
+
     if (hand.kind === "MENASHI" && nextRollsUsed < state.maxRolls) {
       return { ...state, rollsUsed: nextRollsUsed };
     }
-    if (hand.kind === "PINZORO" || hand.kind === "HIFUMI" || hand.kind === "MENASHI") {
-      return settleImmediateForParent(state, hand);
+
+    const nextChildHands: Record<string, ChinchiroHand> = {
+      ...state.childHands,
+      [activeChildId]: hand,
+    };
+    const nextChildIndex = state.activeChildIndex + 1;
+
+    if (nextChildIndex >= state.childIds.length) {
+      return {
+        ...state,
+        phase: "PARENT_TURN",
+        childHands: nextChildHands,
+        activeChildIndex: state.childIds.length,
+        rollsUsed: 0,
+      };
     }
+
     return {
       ...state,
-      phase: "CHILD_TURNS",
-      parentHand: hand,
-      activeChildIndex: 0,
+      childHands: nextChildHands,
+      activeChildIndex: nextChildIndex,
       rollsUsed: 0,
     };
   }
 
-  const activeChildId = state.childIds[state.activeChildIndex];
-  if (!activeChildId || !state.parentHand) {
+  if (
+    state.childIds.length === 0 ||
+    !state.childIds.every(
+      (id) => Object.hasOwn(state.childHands, id) && state.childHands[id] !== undefined,
+    )
+  ) {
     throw new Error("不正なラウンド状態です");
   }
 
@@ -144,22 +152,7 @@ export function applyRollToRound(state: ChinchiroRoundState, dice: DiceRoll): Ch
     return { ...state, rollsUsed: nextRollsUsed };
   }
 
-  const nextChildHands: Record<string, ChinchiroHand> = {
-    ...state.childHands,
-    [activeChildId]: hand,
-  };
-  const nextChildIndex = state.activeChildIndex + 1;
-
-  if (nextChildIndex >= state.childIds.length) {
-    return settleAllChildren(state, state.parentHand, nextChildHands);
-  }
-
-  return {
-    ...state,
-    childHands: nextChildHands,
-    activeChildIndex: nextChildIndex,
-    rollsUsed: 0,
-  };
+  return settleRound(state, hand);
 }
 
 export interface ChinchiroRollAttempt {

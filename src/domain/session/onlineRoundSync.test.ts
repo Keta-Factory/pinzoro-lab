@@ -377,8 +377,17 @@ describe("onlineRoundSync", () => {
     expect(chinchiroRound1?.round.gameType).toBe("chinchiro");
     if (chinchiroRound1?.round.gameType !== "chinchiro") return;
 
-    const settledChinchiroRoll = applyVerifiedRollToRound(
+    const childRoll = applyVerifiedRollToRound(
       chinchiroRound1.round.state,
+      [2, 2, 4],
+      { actorParticipantId: "p2", roundNo: 1, rollIndex: 0 },
+      1,
+    );
+    expect(childRoll.accepted).toBe(true);
+    if (!childRoll.accepted) return;
+
+    const settledChinchiroRoll = applyVerifiedRollToRound(
+      childRoll.state,
       [1, 1, 1],
       { actorParticipantId: "p1", roundNo: 1, rollIndex: 0 },
       1,
@@ -537,20 +546,21 @@ describe("onlineRoundSync", () => {
     expect(round2Initial?.round.gameType).toBe("chinchiro");
     if (round2Initial?.round.gameType !== "chinchiro") return;
 
-    const afterParentRoll = applyVerifiedRollToRound(
+    const afterChild1Roll = applyVerifiedRollToRound(
       round2Initial.round.state,
       [2, 2, 5],
-      { actorParticipantId: "p2", roundNo: 2, rollIndex: 0 },
+      { actorParticipantId: "p3", roundNo: 2, rollIndex: 0 },
       2,
     );
-    expect(afterParentRoll.accepted).toBe(true);
-    if (!afterParentRoll.accepted) return;
-    expect(afterParentRoll.state.phase).toBe("CHILD_TURNS");
+    expect(afterChild1Roll.accepted).toBe(true);
+    if (!afterChild1Roll.accepted) return;
+    expect(afterChild1Roll.state.phase).toBe("CHILD_TURNS");
+    expect(afterChild1Roll.state.activeChildIndex).toBe(1);
 
     const round2InProgress = {
       roundNo: 2,
       cycleNo: 1,
-      round: { gameType: "chinchiro" as const, state: afterParentRoll.state },
+      round: { gameType: "chinchiro" as const, state: afterChild1Roll.state },
     };
 
     expect(

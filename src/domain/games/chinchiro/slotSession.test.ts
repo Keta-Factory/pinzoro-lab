@@ -425,26 +425,34 @@ describe("slotSession vita integration, settings consistency, and round settleme
       maxRolls: 3,
     });
     round = applyRollToRound(round, [4, 5, 3]);
-    expect(round.phase).toBe("PARENT_TURN");
-    expect(round.rollsUsed).toBe(1);
-    round = applyRollToRound(round, [1, 1, 6]);
     expect(round.phase).toBe("CHILD_TURNS");
-    expect(round.parentHand).toEqual(evaluateHand([1, 1, 6]));
+    expect(round.rollsUsed).toBe(1);
     round = applyRollToRound(round, [1, 2, 1]);
+    expect(round.phase).toBe("PARENT_TURN");
+    expect(round.childHands.c1).toEqual(evaluateHand([1, 2, 1]));
+    round = applyRollToRound(round, [1, 1, 6]);
     expect(round.phase).toBe("SETTLED");
+    expect(round.parentHand).toEqual(evaluateHand([1, 1, 6]));
     expect(round.chipDeltas).toEqual({ p1: 100, c1: -100 });
 
-    const parentPinzoro = applyRollToRound(
-      createChinchiroRound({ parentId: "p1", childIds: ["c1", "c2"], baseBet: 100 }),
-      [1, 1, 1],
-    );
+    let parentPinzoro = createChinchiroRound({
+      parentId: "p1",
+      childIds: ["c1", "c2"],
+      baseBet: 100,
+    });
+    parentPinzoro = applyRollToRound(parentPinzoro, [2, 2, 4]);
+    parentPinzoro = applyRollToRound(parentPinzoro, [3, 3, 5]);
+    parentPinzoro = applyRollToRound(parentPinzoro, [1, 1, 1]);
     expect(parentPinzoro.phase).toBe("SETTLED");
     expect(parentPinzoro.chipDeltas).toEqual({ p1: 1000, c1: -500, c2: -500 });
 
-    const parentHifumi = applyRollToRound(
-      createChinchiroRound({ parentId: "p1", childIds: ["c1"], baseBet: 100 }),
-      [1, 2, 3],
-    );
+    let parentHifumi = createChinchiroRound({
+      parentId: "p1",
+      childIds: ["c1"],
+      baseBet: 100,
+    });
+    parentHifumi = applyRollToRound(parentHifumi, [2, 2, 4]);
+    parentHifumi = applyRollToRound(parentHifumi, [1, 2, 3]);
     expect(parentHifumi.phase).toBe("SETTLED");
     expect(parentHifumi.chipDeltas).toEqual({ p1: -200, c1: 200 });
 
