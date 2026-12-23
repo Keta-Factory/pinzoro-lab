@@ -1,0 +1,41 @@
+name: Cleanup Closed PR Caches
+
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "削除を実行せず対象キャッシュの集計だけ行う"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: cleanup-closed-pr-caches
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Cleanup Closed PR Caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: .github/scripts
+
+      - name: Cleanup closed PR caches
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+        run: node .github/scripts/cleanup-closed-pr-caches.mjs
