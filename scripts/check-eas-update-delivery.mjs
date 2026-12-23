@@ -1,11 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
-
-const require = createRequire(import.meta.url);
-const yamlPkg = ["ya", "ml"].join("");
-const { parse: parseYaml } = require(yamlPkg);
+import { parseWorkflowYaml as parseYaml } from "./lib/parse-workflow-yaml.mjs";
 
 const DEFAULT_WORKFLOW = ".github/workflows/eas-update-preview.yml";
 const UPDATE_COMMAND =
