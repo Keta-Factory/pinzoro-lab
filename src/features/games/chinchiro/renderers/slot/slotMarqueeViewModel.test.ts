@@ -126,16 +126,47 @@ describe("slot marquee and decorative suppression for presentationFrequency", ()
       "SHIGORO",
     );
     expect(resolveSlotMarqueePresentation(hifumi, false, true, false, true)).toMatchObject({
-      eyebrow: "✦ HIFUMI · INSTANT LOSE ✦",
+      mode: "result",
+      eyebrow: "✦ HIFUMI ✦",
       headline: "HIFUMI",
     });
-    expect(resolveSlotMarqueePresentation(pinzoro, false, true, false, true).headline).toBe(
-      "PINZORO",
-    );
+    expect(resolveSlotMarqueePresentation(pinzoro, false, true, false, true)).toMatchObject({
+      mode: "result",
+      eyebrow: "✦ ROYAL PINZORO ✦",
+      headline: "PINZORO",
+    });
+    expect(resolveSlotMarqueePresentation(pinzoro, false, true, false, false)).toMatchObject({
+      mode: "pinzoro",
+      headline: "×5",
+    });
     expect(formatFinalHandAnnouncement(shigoro, true, true)).toBe("確定結果：シゴロ");
     expect(formatFinalHandAnnouncement(hifumi, true, true)).toBe("確定結果：ヒフミ");
     expect(formatFinalHandAnnouncement(pinzoro, true, true)).toBe("確定結果：ピンゾロ");
     expect(formatFinalHandAnnouncement(shigoro, true, false)).toBe("確定結果：シゴロ（2倍）");
+
+    const seqTenpai = [0.05, 0.05, 0.2, 0.99];
+    let tIdx = 0;
+    let tenpaiState = transitionSlotSpin(
+      createInitialSlotSpinState(),
+      { type: "SPIN_START" },
+      { allowVita: false, presentationFrequency: "normal" },
+      () => seqTenpai[tIdx++] ?? 0.99,
+      () => 0.99,
+    ).state;
+    tenpaiState = transitionSlotSpin(
+      tenpaiState,
+      { type: "REEL_STOP", reelIndex: 0 },
+      { allowVita: false, presentationFrequency: "normal" },
+    ).state;
+    tenpaiState = transitionSlotSpin(
+      tenpaiState,
+      { type: "REEL_STOP", reelIndex: 1 },
+      { allowVita: false, presentationFrequency: "normal" },
+    ).state;
+    expect(resolveSlotMarqueePresentation(tenpaiState, false, false, false, true)).toMatchObject({
+      mode: "tenpai",
+      headline: "PINZORO",
+    });
   });
 
   it("resolveSlotTopPillMeta はお気軽モードの role: null と roleLabel を親扱いせず返す", () => {

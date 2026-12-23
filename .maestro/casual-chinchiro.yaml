@@ -226,7 +226,7 @@ appId: com.ku74n1.pinzorolab
             - evalScript: ${output.finishedMatch = true}
             - evalScript: ${output.secondDone = true}
             - scrollUntilVisible:
-                element: "もう一度勝負"
+                element: "CASUAL RESULT"
                 direction: UP
                 timeout: 10000
             - takeScreenshot: 09-casual-result

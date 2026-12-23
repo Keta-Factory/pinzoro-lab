@@ -59,7 +59,7 @@ function formatHandEyebrow(hand: ChinchiroHand, hideMultipliers: boolean): strin
     case "POINT":
       return `✦ POINT ${hand.value} ✦`;
     case "HIFUMI":
-      return hideMultipliers ? "✦ HIFUMI · INSTANT LOSE ✦" : "✦ HIFUMI · DOUBLE LOSS ✦";
+      return hideMultipliers ? "✦ HIFUMI ✦" : "✦ HIFUMI · DOUBLE LOSS ✦";
     case "MENASHI":
       return "✦ NO HAND ✦";
   }
@@ -74,7 +74,7 @@ function resolveCompletedMarquee(
   const headline = hideMultipliers
     ? formatCasualHandHeadline(hand)
     : formatHandMultiplierHeadline(hand);
-  if (hand.kind === "PINZORO") {
+  if (hand.kind === "PINZORO" && !hideMultipliers) {
     return { mode: "pinzoro", eyebrow: "✦ ROYAL PINZORO ✦", headline, microLabel };
   }
   return {

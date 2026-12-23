@@ -35,6 +35,7 @@ interface ChinchiroSettingsModalProps {
   readonly busy?: boolean;
   readonly timingPhase:
     | "before_start"
+    | "casual_before_start"
     | "in_round"
     | "between_rounds"
     | "other_game"

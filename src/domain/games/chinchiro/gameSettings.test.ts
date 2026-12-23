@@ -430,6 +430,20 @@ describe("5-level vita frequency and freeze exemption", () => {
         currentRoundNo: null,
       }),
     ).toBe("変更は次にチンチロを開始する局から全員に適用されます");
+    expect(
+      formatChinchiroApplyTimingText({
+        phase: "casual_before_start",
+        applyFromRoundNo: 1,
+        currentRoundNo: null,
+      }),
+    ).toBe("開始前設定：最初の1投から全員に適用されます");
+    expect(
+      formatChinchiroApplyTimingText({
+        phase: "casual_next_roll",
+        applyFromRoundNo: 3,
+        currentRoundNo: null,
+      }),
+    ).toBe("変更は次の1投から全員に適用されます");
   });
 
   it("areChinchiroMatchSettingsEqualは同一設定・ビタ頻度のみ変更・役確率のみ変更を正確に区別する", () => {

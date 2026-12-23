@@ -480,6 +480,7 @@ export function validateRateDraft(draft: ChinchiroRateDraft): ChinchiroRateDraft
 export function formatChinchiroApplyTimingText(input: {
   readonly phase:
     | "before_start"
+    | "casual_before_start"
     | "in_round"
     | "between_rounds"
     | "other_game"
@@ -489,6 +490,9 @@ export function formatChinchiroApplyTimingText(input: {
 }): string {
   if (input.phase === "before_start") {
     return "開始前設定：第1局から全員に適用されます";
+  }
+  if (input.phase === "casual_before_start") {
+    return "開始前設定：最初の1投から全員に適用されます";
   }
   if (input.phase === "casual_next_roll") {
     return "変更は次の1投から全員に適用されます";

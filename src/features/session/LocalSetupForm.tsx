@@ -318,7 +318,7 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
         visible={settingsModalOpen}
         savedSettings={chinchiroSettings}
         showVitaControl
-        timingPhase="before_start"
+        timingPhase={isCasualChinchiro ? "casual_before_start" : "before_start"}
         applyFromRoundNo={1}
         onSave={(next) => {
           setChinchiroSettings(next);
