@@ -16,7 +16,8 @@ env "remote" {
   schemas = ["public"]
 
   migration {
-    dir    = "file://db/migrations?format=golang-migrate"
-    format = golang-migrate
+    dir              = "file://db/migrations?format=golang-migrate"
+    format           = golang-migrate
+    revisions_schema = "public"
   }
 }
