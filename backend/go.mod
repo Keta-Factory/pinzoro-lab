@@ -6,6 +6,7 @@ require (
 	github.com/aws/aws-lambda-go v1.55.1
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/config v1.34.3
+	github.com/aws/aws-sdk-go-v2/service/apigatewaymanagementapi v1.43.3
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.3
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.3
 	github.com/jackc/pgx/v5 v5.14.0
