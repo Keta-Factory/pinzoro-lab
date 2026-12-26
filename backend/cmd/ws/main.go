@@ -36,7 +36,8 @@ func main() {
 	}
 
 	store := ws.NewDynamoStore(dynamodb.NewFromConfig(cfg), tableName, indexName)
-	handler := ws.NewHandler(store, nil, func(route string, err error) {
+	broadcasterFactory := ws.NewAPIGatewayBroadcasterFactory(cfg)
+	handler := ws.NewHandler(store, broadcasterFactory, nil, func(route string, err error) {
 		logger.Error("ws_handler_failed", "route", route, "reason", err.Error())
 	})
 
