@@ -8,11 +8,15 @@ import {
   getApiBaseUrl,
   getClerkPublishableKey,
 } from "@/infrastructure/api/config";
-import { fetchMe } from "@/infrastructure/api/meClient";
+import { fetchMe, updateMeDisplayName } from "@/infrastructure/api/meClient";
 import type { AppUserRecord } from "@/infrastructure/db/mappers";
 import { appLogger } from "@/infrastructure/logger/appLogger";
 
 WebBrowser.maybeCompleteAuthSession();
+
+function toErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback;
+}
 
 export interface ClerkAuthState {
   readonly configured: boolean;
@@ -50,15 +54,20 @@ function ClerkAuthInner({ apiBaseUrl, render }: ClerkAuthBridgeProps) {
     [],
   );
 
+  const fetchClerkToken = useCallback(async () => {
+    const token = await getToken({ template: CLERK_JWT_TEMPLATE });
+    if (!token) {
+      throw new Error("認証トークンの取得に失敗しました");
+    }
+    return token;
+  }, [getToken]);
+
   const syncMe = useCallback(
     async (subject: string) => {
       const seq = ++syncSeqRef.current;
       setSyncing(true);
       try {
-        const token = await getToken({ template: CLERK_JWT_TEMPLATE });
-        if (!token) {
-          throw new Error("認証トークンの取得に失敗しました");
-        }
+        const token = await fetchClerkToken();
         const record = await fetchMe({
           apiBaseUrl,
           token,
@@ -71,7 +80,7 @@ function ClerkAuthInner({ apiBaseUrl, render }: ClerkAuthBridgeProps) {
       } catch (err: unknown) {
         if (!isCurrentSync(seq, subject)) return;
         appLogger.error("AWS /me の取得に失敗しました", err);
-        setError(err instanceof Error ? err.message : "ユーザー情報の取得に失敗しました");
+        setError(toErrorMessage(err, "ユーザー情報の取得に失敗しました"));
         setUser(null);
         setResolvedSubject(subject);
       } finally {
@@ -80,7 +89,7 @@ function ClerkAuthInner({ apiBaseUrl, render }: ClerkAuthBridgeProps) {
         }
       }
     },
-    [apiBaseUrl, getToken, isCurrentSync],
+    [apiBaseUrl, fetchClerkToken, isCurrentSync],
   );
 
   useEffect(() => {
@@ -115,7 +124,7 @@ function ClerkAuthInner({ apiBaseUrl, render }: ClerkAuthBridgeProps) {
       }
     } catch (err: unknown) {
       appLogger.error("Clerk Googleログインに失敗しました", err);
-      setError(err instanceof Error ? err.message : "ログインに失敗しました");
+      setError(toErrorMessage(err, "ログインに失敗しました"));
     } finally {
       setSyncing(false);
     }
@@ -125,13 +134,61 @@ function ClerkAuthInner({ apiBaseUrl, render }: ClerkAuthBridgeProps) {
     return undefined;
   }, []);
 
-  const updateDisplayName = useCallback(async (_displayName: string) => {
-    return false;
-  }, []);
+  const submitDisplayName = useCallback(
+    async (seq: number, subject: string, trimmed: string) => {
+      try {
+        const token = await fetchClerkToken();
+        const updated = await updateMeDisplayName({
+          apiBaseUrl,
+          token,
+          authSubject: subject,
+          displayName: trimmed,
+        });
+        if (!isCurrentSync(seq, subject)) return false;
+        setUser(updated);
+        setResolvedSubject(subject);
+        return true;
+      } catch (err: unknown) {
+        if (isCurrentSync(seq, subject)) {
+          appLogger.error("AWS /me の表示名更新に失敗しました", err);
+          setError(toErrorMessage(err, "表示名の更新に失敗しました"));
+        }
+        return false;
+      } finally {
+        if (seq === syncSeqRef.current) {
+          setSyncing(false);
+        }
+      }
+    },
+    [apiBaseUrl, fetchClerkToken, isCurrentSync],
+  );
+
+  const updateDisplayName = useCallback(
+    async (displayName: string) => {
+      const trimmed = displayName.trim();
+      if (trimmed.length === 0) {
+        setError("表示名を入力してください");
+        return false;
+      }
+      if (!isSignedIn || !userId) {
+        setError("ログインが必要です");
+        return false;
+      }
+      if (!user || resolvedSubject !== userId) {
+        setError("ユーザー情報の読み込み完了後に再度お試しください");
+        return false;
+      }
+      const seq = ++syncSeqRef.current;
+      setError(null);
+      setSyncing(true);
+      return submitDisplayName(seq, userId, trimmed);
+    },
+    [isSignedIn, resolvedSubject, submitDisplayName, user, userId],
+  );
 
   const signOut = useCallback(async () => {
     setError(null);
-    syncSeqRef.current += 1;
+    const seq = ++syncSeqRef.current;
     setSyncing(true);
     try {
       await clerkSignOut();
@@ -139,9 +196,11 @@ function ClerkAuthInner({ apiBaseUrl, render }: ClerkAuthBridgeProps) {
       setResolvedSubject(null);
     } catch (err: unknown) {
       appLogger.error("Clerkログアウトに失敗しました", err);
-      setError(err instanceof Error ? err.message : "ログアウトに失敗しました");
+      setError(toErrorMessage(err, "ログアウトに失敗しました"));
     } finally {
-      setSyncing(false);
+      if (seq === syncSeqRef.current) {
+        setSyncing(false);
+      }
     }
   }, [clerkSignOut]);
 
@@ -153,7 +212,7 @@ function ClerkAuthInner({ apiBaseUrl, render }: ClerkAuthBridgeProps) {
       loading: !isLoaded || syncing || awaitingInitialMe,
       user,
       error,
-      canUpdateDisplayName: false,
+      canUpdateDisplayName: true,
       supportsDataApi: false,
       signInWithGoogle,
       completeOAuthCallbackUrl,
