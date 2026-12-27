@@ -66,6 +66,21 @@ type fakeStore struct {
 	gotUpdateHost  string
 	gotUpdatePatch UpdateRoomInput
 	onUpdate       func()
+
+	addedParticipant Participant
+	addChipsErr      error
+	gotAddSessionID  string
+	gotAddPartID     string
+	gotAddCallerID   string
+	gotAddAmount     int
+	onAddChips       func()
+
+	settleRes         SettleRoundResult
+	settleErr         error
+	gotSettleSessID   string
+	gotSettleCallerID string
+	gotSettleIn       SettleRoundInput
+	onSettle          func()
 }
 
 func (f *fakeStore) ResolveUser(_ context.Context, _ string) (UserInfo, error) {
@@ -131,6 +146,33 @@ func (f *fakeStore) UpdateOnlineRoom(_ context.Context, sessionID, hostUserID st
 		return Session{}, f.updateErr
 	}
 	return f.updatedSession, nil
+}
+
+func (f *fakeStore) AddParticipantChips(_ context.Context, sessionID, participantID, callerUserID string, amount int) (Participant, error) {
+	f.gotAddSessionID = sessionID
+	f.gotAddPartID = participantID
+	f.gotAddCallerID = callerUserID
+	f.gotAddAmount = amount
+	if f.onAddChips != nil {
+		f.onAddChips()
+	}
+	if f.addChipsErr != nil {
+		return Participant{}, f.addChipsErr
+	}
+	return f.addedParticipant, nil
+}
+
+func (f *fakeStore) SettleOnlineRound(_ context.Context, sessionID, callerUserID string, in SettleRoundInput) (SettleRoundResult, error) {
+	f.gotSettleSessID = sessionID
+	f.gotSettleCallerID = callerUserID
+	f.gotSettleIn = in
+	if f.onSettle != nil {
+		f.onSettle()
+	}
+	if f.settleErr != nil {
+		return SettleRoundResult{}, f.settleErr
+	}
+	return f.settleRes, nil
 }
 
 func TestServiceCreateRoom(t *testing.T) {
