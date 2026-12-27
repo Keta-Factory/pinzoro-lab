@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/friend"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/health"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/httpx"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/user"
@@ -31,6 +32,54 @@ func (s *stubUserStore) UpdateDisplayName(_ context.Context, _ string, displayNa
 	return u, nil
 }
 
+type stubFriendService struct {
+	lastOp   string
+	lastCode string
+	lastID   string
+	lastSub  string
+}
+
+func (s *stubFriendService) ListFriends(_ context.Context, sub string) ([]friend.FriendItem, error) {
+	s.lastOp = "list"
+	s.lastSub = sub
+	return []friend.FriendItem{}, nil
+}
+
+func (s *stubFriendService) LookupByCode(_ context.Context, sub, code string) (friend.LookupResult, error) {
+	s.lastOp = "lookup"
+	s.lastSub = sub
+	s.lastCode = code
+	return friend.LookupResult{
+		UserID:      "22222222-2222-4222-8222-222222222222",
+		DisplayName: "Alice",
+		FriendCode:  code,
+	}, nil
+}
+
+func (s *stubFriendService) SendRequest(_ context.Context, sub, code string) (friend.SendRequestResult, error) {
+	s.lastOp = "request"
+	s.lastSub = sub
+	s.lastCode = code
+	return friend.SendRequestResult{
+		FriendshipID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		Created:      true,
+	}, nil
+}
+
+func (s *stubFriendService) AcceptRequest(_ context.Context, sub, id string) error {
+	s.lastOp = "accept"
+	s.lastSub = sub
+	s.lastID = id
+	return nil
+}
+
+func (s *stubFriendService) DeleteFriendship(_ context.Context, sub, id string) error {
+	s.lastOp = "delete"
+	s.lastSub = sub
+	s.lastID = id
+	return nil
+}
+
 func TestNewRouterRoutes(t *testing.T) {
 	baseUser := user.User{
 		ID:           "11111111-1111-4111-8111-111111111111",
@@ -39,7 +88,12 @@ func TestNewRouterRoutes(t *testing.T) {
 		FriendCode:   "ABCD2345",
 		CreatedAt:    time.Date(2026, 12, 27, 5, 0, 0, 0, time.UTC),
 	}
-	mux := newRouter(health.NewHandler(stubPinger{}, nil), user.NewHandler(&stubUserStore{user: baseUser}, nil))
+	friendSvc := &stubFriendService{}
+	mux := newRouter(
+		health.NewHandler(stubPinger{}, nil),
+		user.NewHandler(&stubUserStore{user: baseUser}, nil),
+		friend.NewHandler(friendSvc, nil),
+	)
 	handler := httpx.NewLambdaHandler(mux, nil)
 
 	authedContext := func(method string) events.APIGatewayV2HTTPRequestContext {
@@ -111,6 +165,67 @@ func TestNewRouterRoutes(t *testing.T) {
 		}
 		if got.DisplayName != "NewPlayer" {
 			t.Fatalf("displayName = %q, want NewPlayer", got.DisplayName)
+		}
+	})
+
+	t.Run("friend routes require auth and dispatch properly", func(t *testing.T) {
+		const targetID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+		cases := []struct {
+			name       string
+			method     string
+			path       string
+			query      string
+			body       string
+			wantStatus int
+			wantOp     string
+			wantCode   string
+			wantID     string
+		}{
+			{"list", http.MethodGet, "/friends", "", "", http.StatusOK, "list", "", ""},
+			{"lookup", http.MethodGet, "/friends/lookup", "code=ALIC2345", "", http.StatusOK, "lookup", "ALIC2345", ""},
+			{"request", http.MethodPost, "/friends/requests", "", `{"friendCode":"BOB23456"}`, http.StatusCreated, "request", "BOB23456", ""},
+			{"accept", http.MethodPost, "/friends/" + targetID + "/accept", "", "", http.StatusOK, "accept", "", targetID},
+			{"delete", http.MethodDelete, "/friends/" + targetID, "", "", http.StatusOK, "delete", "", targetID},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				unauth, _ := handler(context.Background(), events.APIGatewayV2HTTPRequest{
+					RawPath:        tc.path,
+					RawQueryString: tc.query,
+					Body:           tc.body,
+					RequestContext: events.APIGatewayV2HTTPRequestContext{
+						HTTP: events.APIGatewayV2HTTPRequestContextHTTPDescription{Method: tc.method},
+					},
+				})
+				if unauth.StatusCode != http.StatusUnauthorized {
+					t.Fatalf("unauth status = %d, want 401", unauth.StatusCode)
+				}
+
+				friendSvc.lastOp = ""
+				friendSvc.lastCode = ""
+				friendSvc.lastID = ""
+				friendSvc.lastSub = ""
+
+				res, err := handler(context.Background(), events.APIGatewayV2HTTPRequest{
+					RawPath:        tc.path,
+					RawQueryString: tc.query,
+					Body:           tc.body,
+					RequestContext: authedContext(tc.method),
+				})
+				if err != nil || res.StatusCode != tc.wantStatus {
+					t.Fatalf("err=%v status=%d want=%d body=%s", err, res.StatusCode, tc.wantStatus, res.Body)
+				}
+				if friendSvc.lastOp != tc.wantOp || friendSvc.lastSub != "user_1" {
+					t.Fatalf("dispatched op=%q sub=%q, want %q and user_1", friendSvc.lastOp, friendSvc.lastSub, tc.wantOp)
+				}
+				if tc.wantCode != "" && friendSvc.lastCode != tc.wantCode {
+					t.Fatalf("dispatched code=%q, want %q", friendSvc.lastCode, tc.wantCode)
+				}
+				if tc.wantID != "" && friendSvc.lastID != tc.wantID {
+					t.Fatalf("dispatched id=%q, want %q", friendSvc.lastID, tc.wantID)
+				}
+			})
 		}
 	})
 }
