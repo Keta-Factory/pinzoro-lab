@@ -36,12 +36,13 @@ func NewDynamoStore(client DynamoClient, tableName, indexName string) *DynamoSto
 	}
 }
 
-func (s *DynamoStore) Put(ctx context.Context, roomID, connectionID string, expiresAt int64) error {
+func (s *DynamoStore) Put(ctx context.Context, roomID, connectionID, userID string, expiresAt int64) error {
 	_, err := s.client.PutItem(ctx, &dynamodb.PutItemInput{
 		TableName: aws.String(s.tableName),
 		Item: map[string]types.AttributeValue{
 			"roomId":       &types.AttributeValueMemberS{Value: roomID},
 			"connectionId": &types.AttributeValueMemberS{Value: connectionID},
+			"userId":       &types.AttributeValueMemberS{Value: userID},
 			"expiresAt":    &types.AttributeValueMemberN{Value: strconv.FormatInt(expiresAt, 10)},
 		},
 	})
