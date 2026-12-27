@@ -10,6 +10,7 @@ import (
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/friend"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/health"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/httpx"
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/room"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/session"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/user"
 	"github.com/aws/aws-lambda-go/events"
@@ -100,6 +101,62 @@ func (s *stubSessionService) ListHistory(_ context.Context, sub string, limit in
 	return []session.HistoryItem{}, nil
 }
 
+type stubRoomService struct {
+	lastOp   string
+	lastSub  string
+	lastID   string
+	lastCode string
+}
+
+func (s *stubRoomService) CreateRoom(_ context.Context, sub string, _ room.CreateRoomInput) (room.Session, error) {
+	s.lastOp = "create"
+	s.lastSub = sub
+	code := "ABC234"
+	return room.Session{
+		ID:         "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+		Mode:       room.ModeOnline,
+		Status:     room.StatusWaiting,
+		InviteCode: &code,
+		HostUserID: "11111111-1111-4111-8111-111111111111",
+		Settings:   json.RawMessage(`{"gameType":"chinchiro"}`),
+		CreatedAt:  time.Date(2026, 12, 27, 5, 0, 0, 0, time.UTC),
+	}, nil
+}
+
+func (s *stubRoomService) JoinByInviteCode(_ context.Context, sub, code string) (string, error) {
+	s.lastOp = "join"
+	s.lastSub = sub
+	s.lastCode = code
+	return "cccccccc-cccc-4ccc-8ccc-cccccccccccc", nil
+}
+
+func (s *stubRoomService) GetSnapshot(_ context.Context, sub, id string) (room.RoomSnapshot, error) {
+	s.lastOp = "snapshot"
+	s.lastSub = sub
+	s.lastID = id
+	return room.RoomSnapshot{
+		Session: room.Session{
+			ID:       id,
+			Mode:     room.ModeOnline,
+			Status:   room.StatusWaiting,
+			Settings: json.RawMessage(`{}`),
+		},
+		Participants: []room.Participant{},
+	}, nil
+}
+
+func (s *stubRoomService) UpdateRoom(_ context.Context, sub, id string, _ room.UpdateRoomInput) (room.Session, error) {
+	s.lastOp = "update"
+	s.lastSub = sub
+	s.lastID = id
+	return room.Session{
+		ID:       id,
+		Mode:     room.ModeOnline,
+		Status:   room.StatusPlaying,
+		Settings: json.RawMessage(`{}`),
+	}, nil
+}
+
 func TestNewRouterRoutes(t *testing.T) {
 	baseUser := user.User{
 		ID:           "11111111-1111-4111-8111-111111111111",
@@ -110,11 +167,13 @@ func TestNewRouterRoutes(t *testing.T) {
 	}
 	friendSvc := &stubFriendService{}
 	sessionSvc := &stubSessionService{}
+	roomSvc := &stubRoomService{}
 	mux := newRouter(
 		health.NewHandler(stubPinger{}, nil),
 		user.NewHandler(&stubUserStore{user: baseUser}, nil),
 		friend.NewHandler(friendSvc, nil),
 		session.NewHandler(sessionSvc, nil),
+		room.NewHandler(roomSvc, nil),
 	)
 	handler := httpx.NewLambdaHandler(mux, nil)
 
@@ -313,6 +372,63 @@ func TestNewRouterRoutes(t *testing.T) {
 				}
 				if tc.wantLimit != 0 && sessionSvc.lastLimit != tc.wantLimit {
 					t.Fatalf("dispatched limit=%d, want %d", sessionSvc.lastLimit, tc.wantLimit)
+				}
+			})
+		}
+	})
+
+	t.Run("room routes require auth and dispatch properly", func(t *testing.T) {
+		const targetID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+		cases := []struct {
+			name       string
+			method     string
+			path       string
+			body       string
+			wantStatus int
+			wantOp     string
+			wantCode   string
+			wantID     string
+		}{
+			{"create", http.MethodPost, "/rooms", `{"initialChips":1000,"baseBet":100}`, http.StatusCreated, "create", "", ""},
+			{"join", http.MethodPost, "/rooms/join", `{"inviteCode":"ABC234"}`, http.StatusOK, "join", "ABC234", ""},
+			{"snapshot", http.MethodGet, "/rooms/" + targetID, "", http.StatusOK, "snapshot", "", targetID},
+			{"update", http.MethodPatch, "/rooms/" + targetID, `{"status":"playing"}`, http.StatusOK, "update", "", targetID},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				unauth, _ := handler(context.Background(), events.APIGatewayV2HTTPRequest{
+					RawPath: tc.path,
+					Body:    tc.body,
+					RequestContext: events.APIGatewayV2HTTPRequestContext{
+						HTTP: events.APIGatewayV2HTTPRequestContextHTTPDescription{Method: tc.method},
+					},
+				})
+				if unauth.StatusCode != http.StatusUnauthorized {
+					t.Fatalf("unauth status = %d, want 401", unauth.StatusCode)
+				}
+
+				roomSvc.lastOp = ""
+				roomSvc.lastSub = ""
+				roomSvc.lastCode = ""
+				roomSvc.lastID = ""
+
+				res, err := handler(context.Background(), events.APIGatewayV2HTTPRequest{
+					RawPath:        tc.path,
+					Body:           tc.body,
+					RequestContext: authedContext(tc.method),
+				})
+				if err != nil || res.StatusCode != tc.wantStatus {
+					t.Fatalf("err=%v status=%d want=%d body=%s", err, res.StatusCode, tc.wantStatus, res.Body)
+				}
+				if roomSvc.lastOp != tc.wantOp || roomSvc.lastSub != "user_1" {
+					t.Fatalf("dispatched op=%q sub=%q, want %q and user_1", roomSvc.lastOp, roomSvc.lastSub, tc.wantOp)
+				}
+				if tc.wantCode != "" && roomSvc.lastCode != tc.wantCode {
+					t.Fatalf("dispatched code=%q, want %q", roomSvc.lastCode, tc.wantCode)
+				}
+				if tc.wantID != "" && roomSvc.lastID != tc.wantID {
+					t.Fatalf("dispatched id=%q, want %q", roomSvc.lastID, tc.wantID)
 				}
 			})
 		}

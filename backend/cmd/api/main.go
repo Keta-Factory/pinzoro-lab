@@ -10,6 +10,7 @@ import (
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/friend"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/health"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/httpx"
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/room"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/session"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/user"
 	"github.com/aws/aws-lambda-go/lambda"
@@ -46,8 +47,11 @@ func main() {
 	sessionHandler := session.NewHandler(session.NewService(session.NewRepository(connector)), func(err error) {
 		logger.Error("session_api_failed", "reason", err.Error())
 	})
+	roomHandler := room.NewHandler(room.NewService(room.NewRepository(connector), nil), func(err error) {
+		logger.Error("room_api_failed", "reason", err.Error())
+	})
 
-	mux := newRouter(healthHandler, userHandler, friendHandler, sessionHandler)
+	mux := newRouter(healthHandler, userHandler, friendHandler, sessionHandler, roomHandler)
 	lambda.Start(httpx.NewLambdaHandler(mux, logger))
 }
 
@@ -56,6 +60,7 @@ func newRouter(
 	userHandler *user.Handler,
 	friendHandler *friend.Handler,
 	sessionHandler *session.Handler,
+	roomHandler *room.Handler,
 ) *http.ServeMux {
 	mux := httpx.NewMux()
 	mux.HandleFunc("GET /health/db", func(w http.ResponseWriter, r *http.Request) {
@@ -75,5 +80,9 @@ func newRouter(
 	mux.Handle("DELETE /friends/{friendshipId}", httpx.RequireAuth(http.HandlerFunc(friendHandler.HandleDelete)))
 	mux.Handle("POST /sessions/local", httpx.RequireAuth(http.HandlerFunc(sessionHandler.HandleSaveLocal)))
 	mux.Handle("GET /sessions/history", httpx.RequireAuth(http.HandlerFunc(sessionHandler.HandleListHistory)))
+	mux.Handle("POST /rooms", httpx.RequireAuth(http.HandlerFunc(roomHandler.HandleCreate)))
+	mux.Handle("POST /rooms/join", httpx.RequireAuth(http.HandlerFunc(roomHandler.HandleJoin)))
+	mux.Handle("GET /rooms/{sessionId}", httpx.RequireAuth(http.HandlerFunc(roomHandler.HandleGetSnapshot)))
+	mux.Handle("PATCH /rooms/{sessionId}", httpx.RequireAuth(http.HandlerFunc(roomHandler.HandleUpdate)))
 	return mux
 }
