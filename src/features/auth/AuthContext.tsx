@@ -18,6 +18,8 @@ interface AuthContextValue {
   readonly loading: boolean;
   readonly user: AppUserRecord | null;
   readonly error: string | null;
+  readonly canUpdateDisplayName: boolean;
+  readonly supportsDataApi: boolean;
   signInWithGoogle(): Promise<void>;
   completeOAuthCallbackUrl(callbackUrl: string): Promise<void>;
   updateDisplayName(displayName: string): Promise<boolean>;
@@ -137,6 +139,8 @@ function SupabaseAuthProvider({ children }: { readonly children: ReactNode }) {
       loading,
       user,
       error,
+      canUpdateDisplayName: true,
+      supportsDataApi: configured,
       signInWithGoogle,
       completeOAuthCallbackUrl,
       updateDisplayName,

@@ -14,13 +14,14 @@ interface SessionHistoryViewProps {
 }
 
 export function SessionHistoryView({ onBack, onOpenProfile }: SessionHistoryViewProps) {
-  const { configured, user } = useAuth();
+  const { configured, supportsDataApi, user } = useAuth();
+  const dataEnabled = configured && supportsDataApi;
   const [items, setItems] = useState<SessionHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!configured || !user) return;
+    if (!dataEnabled || !user) return;
     let active = true;
     setLoading(true);
     void supabaseSessionRepository
@@ -37,7 +38,7 @@ export function SessionHistoryView({ onBack, onOpenProfile }: SessionHistoryView
     return () => {
       active = false;
     };
-  }, [configured, user]);
+  }, [dataEnabled, user]);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -49,7 +50,7 @@ export function SessionHistoryView({ onBack, onOpenProfile }: SessionHistoryView
       </View>
 
       {(() => {
-        if (!configured || !user) {
+        if (!dataEnabled || !user) {
           return (
             <View style={styles.card}>
               <Text style={styles.emptyText}>
