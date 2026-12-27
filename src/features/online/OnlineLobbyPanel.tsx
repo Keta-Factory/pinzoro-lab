@@ -30,7 +30,8 @@ interface OnlineLobbyPanelProps {
 }
 
 export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineLobbyPanelProps) {
-  const { configured, user } = useAuth();
+  const { configured, supportsDataApi, user } = useAuth();
+  const dataEnabled = configured && supportsDataApi;
   const [gameType, setGameType] = useState<GameType>("chinchiro");
   const [initialChips, setInitialChips] = useState<number>(1000);
   const [baseBet, setBaseBet] = useState<number>(100);
@@ -98,7 +99,7 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
         <Text style={styles.heading}>オンラインルーム</Text>
       </View>
 
-      {!configured || !user ? (
+      {!dataEnabled || !user ? (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>ログインが必要です</Text>
           <Text style={styles.bodyText}>

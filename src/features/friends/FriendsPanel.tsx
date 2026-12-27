@@ -9,7 +9,8 @@ interface FriendsPanelProps {
 }
 
 export function FriendsPanel({ onBack, onOpenProfile }: FriendsPanelProps) {
-  const { configured, user } = useAuth();
+  const { configured, supportsDataApi, user } = useAuth();
+  const dataEnabled = configured && supportsDataApi;
   const [items, setItems] = useState<FriendItem[]>([]);
   const [codeInput, setCodeInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,7 +18,7 @@ export function FriendsPanel({ onBack, onOpenProfile }: FriendsPanelProps) {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!configured || !user) return;
+    if (!dataEnabled || !user) return;
     try {
       const list = await supabaseFriendRepository.listFriends(user.id);
       setItems(list);
@@ -25,7 +26,7 @@ export function FriendsPanel({ onBack, onOpenProfile }: FriendsPanelProps) {
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "フレンド一覧の取得に失敗しました");
     }
-  }, [configured, user]);
+  }, [dataEnabled, user]);
 
   useEffect(() => {
     void load();
@@ -87,7 +88,7 @@ export function FriendsPanel({ onBack, onOpenProfile }: FriendsPanelProps) {
         <Text style={styles.heading}>フレンド</Text>
       </View>
 
-      {!configured || !user ? (
+      {!dataEnabled || !user ? (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>ログインが必要です</Text>
           <Text style={styles.bodyText}>

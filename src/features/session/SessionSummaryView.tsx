@@ -26,7 +26,7 @@ export function SessionSummaryView({
   onResumeSession,
   onFinishAndGoHome,
 }: SessionSummaryViewProps) {
-  const { user } = useAuth();
+  const { user, supportsDataApi } = useAuth();
   const cardRef = useRef<CaptureViewTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [savingHistory, setSavingHistory] = useState(false);
@@ -56,7 +56,7 @@ export function SessionSummaryView({
   };
 
   const handleSaveHistory = async () => {
-    if (!user || savingHistory || historySaved) return;
+    if (!user || !supportsDataApi || savingHistory || historySaved) return;
     setSavingHistory(true);
     setSaveFeedback(null);
     try {
@@ -172,7 +172,7 @@ export function SessionSummaryView({
           </Text>
         </Pressable>
 
-        {user && (
+        {user && supportsDataApi && (
           <Pressable
             disabled={savingHistory || historySaved}
             onPress={handleSaveHistory}

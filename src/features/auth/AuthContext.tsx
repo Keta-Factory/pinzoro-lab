@@ -7,6 +7,8 @@ import {
   useMemo,
   useState,
 } from "react";
+import { isAwsClerkConfigured } from "@/infrastructure/api/config";
+import { ClerkAuthHost } from "@/infrastructure/auth/clerkAuthProvider";
 import { supabaseAuthPort } from "@/infrastructure/auth/supabaseAuth";
 import type { AppUserRecord } from "@/infrastructure/db/mappers";
 import { appLogger } from "@/infrastructure/logger/appLogger";
@@ -16,6 +18,8 @@ interface AuthContextValue {
   readonly loading: boolean;
   readonly user: AppUserRecord | null;
   readonly error: string | null;
+  readonly canUpdateDisplayName: boolean;
+  readonly supportsDataApi: boolean;
   signInWithGoogle(): Promise<void>;
   completeOAuthCallbackUrl(callbackUrl: string): Promise<void>;
   updateDisplayName(displayName: string): Promise<boolean>;
@@ -25,6 +29,18 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { readonly children: ReactNode }) {
+  if (isAwsClerkConfigured()) {
+    return (
+      <ClerkAuthHost
+        render={(state) => <AuthContext.Provider value={state}>{children}</AuthContext.Provider>}
+      />
+    );
+  }
+
+  return <SupabaseAuthProvider>{children}</SupabaseAuthProvider>;
+}
+
+function SupabaseAuthProvider({ children }: { readonly children: ReactNode }) {
   const configured = supabaseAuthPort.isConfigured();
   const [loading, setLoading] = useState(configured);
   const [user, setUser] = useState<AppUserRecord | null>(null);
@@ -123,6 +139,8 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       loading,
       user,
       error,
+      canUpdateDisplayName: true,
+      supportsDataApi: configured,
       signInWithGoogle,
       completeOAuthCallbackUrl,
       updateDisplayName,

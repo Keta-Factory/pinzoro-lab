@@ -7,8 +7,16 @@ interface ProfilePanelProps {
 }
 
 export function ProfilePanel({ onBack }: ProfilePanelProps) {
-  const { configured, loading, user, error, signInWithGoogle, updateDisplayName, signOut } =
-    useAuth();
+  const {
+    configured,
+    loading,
+    user,
+    error,
+    canUpdateDisplayName,
+    signInWithGoogle,
+    updateDisplayName,
+    signOut,
+  } = useAuth();
   const [nameDraft, setNameDraft] = useState(user?.displayName ?? "");
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -20,6 +28,36 @@ export function ProfilePanel({ onBack }: ProfilePanelProps) {
     setSavedNotice(false);
     const ok = await updateDisplayName(nameDraft);
     if (ok) setSavedNotice(true);
+  };
+
+  const renderDisplayNameSection = (displayName: string) => {
+    if (!canUpdateDisplayName) {
+      return <Text style={styles.bodyText}>{displayName}</Text>;
+    }
+    return (
+      <>
+        <TextInput
+          value={nameDraft}
+          onChangeText={(text) => {
+            setSavedNotice(false);
+            setNameDraft(text);
+          }}
+          placeholder="表示名"
+          placeholderTextColor="#6B7280"
+          style={styles.input}
+        />
+
+        <Pressable
+          disabled={loading}
+          onPress={handleSaveName}
+          style={[styles.primaryButton, loading && styles.disabled]}
+        >
+          <Text style={styles.primaryText}>{loading ? "更新中..." : "表示名を保存"}</Text>
+        </Pressable>
+
+        {savedNotice && !error && <Text style={styles.savedText}>保存しました</Text>}
+      </>
+    );
   };
 
   const renderAccountCard = () => {
@@ -43,26 +81,7 @@ export function ProfilePanel({ onBack }: ProfilePanelProps) {
           <Text style={styles.friendCode}>{user.friendCode}</Text>
 
           <Text style={styles.label}>表示名</Text>
-          <TextInput
-            value={nameDraft}
-            onChangeText={(text) => {
-              setSavedNotice(false);
-              setNameDraft(text);
-            }}
-            placeholder="表示名"
-            placeholderTextColor="#6B7280"
-            style={styles.input}
-          />
-
-          <Pressable
-            disabled={loading}
-            onPress={handleSaveName}
-            style={[styles.primaryButton, loading && styles.disabled]}
-          >
-            <Text style={styles.primaryText}>{loading ? "更新中..." : "表示名を保存"}</Text>
-          </Pressable>
-
-          {savedNotice && !error && <Text style={styles.savedText}>保存しました</Text>}
+          {renderDisplayNameSection(user.displayName)}
 
           <Pressable
             disabled={loading}
