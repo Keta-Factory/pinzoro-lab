@@ -10,6 +10,7 @@ import (
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/friend"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/health"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/httpx"
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/session"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/user"
 	"github.com/aws/aws-lambda-go/events"
 )
@@ -80,6 +81,25 @@ func (s *stubFriendService) DeleteFriendship(_ context.Context, sub, id string) 
 	return nil
 }
 
+type stubSessionService struct {
+	lastOp    string
+	lastSub   string
+	lastLimit int
+}
+
+func (s *stubSessionService) SaveLocalSession(_ context.Context, sub string, _ session.SaveLocalInput) (string, error) {
+	s.lastOp = "save_local"
+	s.lastSub = sub
+	return "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", nil
+}
+
+func (s *stubSessionService) ListHistory(_ context.Context, sub string, limit int) ([]session.HistoryItem, error) {
+	s.lastOp = "history"
+	s.lastSub = sub
+	s.lastLimit = limit
+	return []session.HistoryItem{}, nil
+}
+
 func TestNewRouterRoutes(t *testing.T) {
 	baseUser := user.User{
 		ID:           "11111111-1111-4111-8111-111111111111",
@@ -89,10 +109,12 @@ func TestNewRouterRoutes(t *testing.T) {
 		CreatedAt:    time.Date(2026, 12, 27, 5, 0, 0, 0, time.UTC),
 	}
 	friendSvc := &stubFriendService{}
+	sessionSvc := &stubSessionService{}
 	mux := newRouter(
 		health.NewHandler(stubPinger{}, nil),
 		user.NewHandler(&stubUserStore{user: baseUser}, nil),
 		friend.NewHandler(friendSvc, nil),
+		session.NewHandler(sessionSvc, nil),
 	)
 	handler := httpx.NewLambdaHandler(mux, nil)
 
@@ -224,6 +246,73 @@ func TestNewRouterRoutes(t *testing.T) {
 				}
 				if tc.wantID != "" && friendSvc.lastID != tc.wantID {
 					t.Fatalf("dispatched id=%q, want %q", friendSvc.lastID, tc.wantID)
+				}
+			})
+		}
+	})
+
+	t.Run("session routes require auth and dispatch properly", func(t *testing.T) {
+		cases := []struct {
+			name       string
+			method     string
+			path       string
+			query      string
+			body       string
+			wantStatus int
+			wantOp     string
+			wantLimit  int
+		}{
+			{
+				name:       "save local",
+				method:     http.MethodPost,
+				path:       "/sessions/local",
+				body:       `{"settings":{},"participants":[{"displayName":"P1","seatOrder":0,"initialChips":1000,"addedChips":0,"currentChips":1200}]}`,
+				wantStatus: http.StatusCreated,
+				wantOp:     "save_local",
+			},
+			{
+				name:       "list history",
+				method:     http.MethodGet,
+				path:       "/sessions/history",
+				query:      "limit=15",
+				wantStatus: http.StatusOK,
+				wantOp:     "history",
+				wantLimit:  15,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				unauth, _ := handler(context.Background(), events.APIGatewayV2HTTPRequest{
+					RawPath:        tc.path,
+					RawQueryString: tc.query,
+					Body:           tc.body,
+					RequestContext: events.APIGatewayV2HTTPRequestContext{
+						HTTP: events.APIGatewayV2HTTPRequestContextHTTPDescription{Method: tc.method},
+					},
+				})
+				if unauth.StatusCode != http.StatusUnauthorized {
+					t.Fatalf("unauth status = %d, want 401", unauth.StatusCode)
+				}
+
+				sessionSvc.lastOp = ""
+				sessionSvc.lastSub = ""
+				sessionSvc.lastLimit = 0
+
+				res, err := handler(context.Background(), events.APIGatewayV2HTTPRequest{
+					RawPath:        tc.path,
+					RawQueryString: tc.query,
+					Body:           tc.body,
+					RequestContext: authedContext(tc.method),
+				})
+				if err != nil || res.StatusCode != tc.wantStatus {
+					t.Fatalf("err=%v status=%d want=%d body=%s", err, res.StatusCode, tc.wantStatus, res.Body)
+				}
+				if sessionSvc.lastOp != tc.wantOp || sessionSvc.lastSub != "user_1" {
+					t.Fatalf("dispatched op=%q sub=%q, want %q and user_1", sessionSvc.lastOp, sessionSvc.lastSub, tc.wantOp)
+				}
+				if tc.wantLimit != 0 && sessionSvc.lastLimit != tc.wantLimit {
+					t.Fatalf("dispatched limit=%d, want %d", sessionSvc.lastLimit, tc.wantLimit)
 				}
 			})
 		}

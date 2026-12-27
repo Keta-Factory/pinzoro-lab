@@ -10,6 +10,7 @@ import (
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/friend"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/health"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/httpx"
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/session"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/user"
 	"github.com/aws/aws-lambda-go/lambda"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -42,12 +43,20 @@ func main() {
 	friendHandler := friend.NewHandler(friend.NewService(friend.NewRepository(connector)), func(err error) {
 		logger.Error("friend_api_failed", "reason", err.Error())
 	})
+	sessionHandler := session.NewHandler(session.NewService(session.NewRepository(connector)), func(err error) {
+		logger.Error("session_api_failed", "reason", err.Error())
+	})
 
-	mux := newRouter(healthHandler, userHandler, friendHandler)
+	mux := newRouter(healthHandler, userHandler, friendHandler, sessionHandler)
 	lambda.Start(httpx.NewLambdaHandler(mux, logger))
 }
 
-func newRouter(healthHandler *health.Handler, userHandler *user.Handler, friendHandler *friend.Handler) *http.ServeMux {
+func newRouter(
+	healthHandler *health.Handler,
+	userHandler *user.Handler,
+	friendHandler *friend.Handler,
+	sessionHandler *session.Handler,
+) *http.ServeMux {
 	mux := httpx.NewMux()
 	mux.HandleFunc("GET /health/db", func(w http.ResponseWriter, r *http.Request) {
 		res := healthHandler.HandleDBHealth(r.Context())
@@ -64,5 +73,7 @@ func newRouter(healthHandler *health.Handler, userHandler *user.Handler, friendH
 	mux.Handle("POST /friends/requests", httpx.RequireAuth(http.HandlerFunc(friendHandler.HandleSendRequest)))
 	mux.Handle("POST /friends/{friendshipId}/accept", httpx.RequireAuth(http.HandlerFunc(friendHandler.HandleAccept)))
 	mux.Handle("DELETE /friends/{friendshipId}", httpx.RequireAuth(http.HandlerFunc(friendHandler.HandleDelete)))
+	mux.Handle("POST /sessions/local", httpx.RequireAuth(http.HandlerFunc(sessionHandler.HandleSaveLocal)))
+	mux.Handle("GET /sessions/history", httpx.RequireAuth(http.HandlerFunc(sessionHandler.HandleListHistory)))
 	return mux
 }
