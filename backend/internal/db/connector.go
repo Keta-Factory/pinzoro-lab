@@ -37,6 +37,10 @@ func NewConnector(ssmClient SSMClient, paramName string) *Connector {
 	}
 }
 
+func (c *Connector) Pool(ctx context.Context) (*pgxpool.Pool, error) {
+	return c.getPool(ctx)
+}
+
 func (c *Connector) Ping(ctx context.Context) error {
 	pool, err := c.getPool(ctx)
 	if err != nil {
