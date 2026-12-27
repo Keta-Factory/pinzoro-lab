@@ -8,15 +8,21 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var (
-	ErrSSMRead     = errors.New("ssm_read_failed")
-	ErrDBConfig    = errors.New("db_config_failed")
-	ErrDBConnect   = errors.New("db_connect_failed")
-	ErrDBQuery     = errors.New("db_query_failed")
+	ErrSSMRead   = errors.New("ssm_read_failed")
+	ErrDBConfig  = errors.New("db_config_failed")
+	ErrDBConnect = errors.New("db_connect_failed")
+	ErrDBQuery   = errors.New("db_query_failed")
+	ErrDBTx      = errors.New("db_tx_failed")
 )
+
+type txBeginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
 
 type SSMClient interface {
 	GetParameter(ctx context.Context, params *ssm.GetParameterInput, optFns ...func(*ssm.Options)) (*ssm.GetParameterOutput, error)
@@ -57,6 +63,40 @@ func (c *Connector) Ping(ctx context.Context) error {
 	if one != 1 {
 		return ErrDBQuery
 	}
+	return nil
+}
+
+func (c *Connector) WithTx(ctx context.Context, fn func(ctx context.Context, tx pgx.Tx) error) error {
+	pool, err := c.getPool(ctx)
+	if err != nil {
+		return err
+	}
+	return runInTx(ctx, pool, fn)
+}
+
+func runInTx(ctx context.Context, beginner txBeginner, fn func(ctx context.Context, tx pgx.Tx) error) error {
+	tx, err := beginner.Begin(ctx)
+	if err != nil {
+		return ErrDBTx
+	}
+
+	committed := false
+	defer func() {
+		if !committed {
+			rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_ = tx.Rollback(rbCtx)
+		}
+	}()
+
+	if err := fn(ctx, tx); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return ErrDBTx
+	}
+	committed = true
 	return nil
 }
 

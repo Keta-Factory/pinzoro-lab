@@ -21,6 +21,8 @@ const (
 var (
 	ErrUserQuery           = errors.New("user_query_failed")
 	ErrUserInsert          = errors.New("user_insert_failed")
+	ErrUserUpdate          = errors.New("user_update_failed")
+	ErrUserNotFound        = errors.New("user_not_found")
 	ErrFriendCodeGen       = errors.New("friend_code_gen_failed")
 	ErrFriendCodeCollision = errors.New("friend_code_collision")
 )
@@ -106,6 +108,33 @@ func (r *Repository) FindOrCreate(ctx context.Context, in UpsertInput) (User, er
 	}
 
 	return User{}, ErrFriendCodeCollision
+}
+
+func (r *Repository) UpdateDisplayName(ctx context.Context, authSubject, displayName string) (User, error) {
+	pool, err := r.pools.Pool(ctx)
+	if err != nil {
+		return User{}, err
+	}
+
+	queryCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	updated, err := scanUser(pool.QueryRow(
+		queryCtx,
+		`UPDATE public.users
+		 SET display_name = $2
+		 WHERE auth_subject = $1
+		 RETURNING id::text, auth_provider, display_name, friend_code, avatar_url, created_at`,
+		authSubject,
+		displayName,
+	))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return User{}, ErrUserNotFound
+		}
+		return User{}, ErrUserUpdate
+	}
+	return updated, nil
 }
 
 func scanUser(row pgx.Row) (User, error) {
