@@ -10,13 +10,21 @@ import (
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/httpx"
 )
 
-const CodeSessionNotFound = "session_not_found"
+const (
+	CodeSessionNotFound     = "session_not_found"
+	CodeSessionFinished     = "session_finished"
+	CodeParticipantNotFound = "participant_not_found"
+	CodeInvalidChipDeltas   = "invalid_chip_deltas"
+	CodeInvalidParticipant  = "invalid_participant"
+)
 
 type RoomService interface {
 	CreateRoom(ctx context.Context, authSubject string, in CreateRoomInput) (Session, error)
 	JoinByInviteCode(ctx context.Context, authSubject, rawInviteCode string) (string, error)
 	GetSnapshot(ctx context.Context, authSubject, sessionID string) (RoomSnapshot, error)
 	UpdateRoom(ctx context.Context, authSubject, sessionID string, in UpdateRoomInput) (Session, error)
+	AddChips(ctx context.Context, authSubject, sessionID, participantID string, amount int) (Participant, error)
+	SettleRound(ctx context.Context, authSubject, sessionID string, in SettleRoundInput) (SettleRoundResult, error)
 }
 
 type Handler struct {
@@ -69,6 +77,18 @@ type updateRoomRequest struct {
 	ShortageSpectatorIDs json.RawMessage `json:"shortageSpectatorIds"`
 	GameType             json.RawMessage `json:"gameType"`
 	ChinchiroRates       json.RawMessage `json:"chinchiroRates"`
+}
+
+type addChipsRequest struct {
+	Amount *int `json:"amount"`
+}
+
+type settleRoundRequest struct {
+	GameType            *string         `json:"gameType"`
+	CycleNo             *int            `json:"cycleNo"`
+	RoundNo             *int            `json:"roundNo"`
+	ParentParticipantID *string         `json:"parentParticipantId"`
+	ChipDeltas          json.RawMessage `json:"chipDeltas"`
 }
 
 func NewHandler(service RoomService, onErr func(error)) *Handler {
@@ -177,6 +197,70 @@ func (h *Handler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteJSON(w, http.StatusOK, updated)
+}
+
+func (h *Handler) HandleAddChips(w http.ResponseWriter, r *http.Request) {
+	identity, ok := httpx.IdentityFromContext(r.Context())
+	if !ok {
+		httpx.WriteUnauthorized(w, "")
+		return
+	}
+
+	var req addChipsRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteValidationError(w, "リクエスト形式が不正です")
+		return
+	}
+	if req.Amount == nil {
+		h.writeServiceError(w, ErrInvalidChipAmount)
+		return
+	}
+
+	updated, err := h.service.AddChips(
+		r.Context(),
+		identity.Subject,
+		r.PathValue("sessionId"),
+		r.PathValue("participantId"),
+		*req.Amount,
+	)
+	if err != nil {
+		h.writeServiceError(w, err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, updated)
+}
+
+func (h *Handler) HandleSettleRound(w http.ResponseWriter, r *http.Request) {
+	identity, ok := httpx.IdentityFromContext(r.Context())
+	if !ok {
+		httpx.WriteUnauthorized(w, "")
+		return
+	}
+
+	var req settleRoundRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteValidationError(w, "リクエスト形式が不正です")
+		return
+	}
+
+	input, err := toSettleRoundInput(req)
+	if err != nil {
+		h.writeServiceError(w, err)
+		return
+	}
+
+	result, err := h.service.SettleRound(r.Context(), identity.Subject, r.PathValue("sessionId"), input)
+	if err != nil {
+		h.writeServiceError(w, err)
+		return
+	}
+
+	status := http.StatusOK
+	if result.Applied {
+		status = http.StatusCreated
+	}
+	httpx.WriteJSON(w, status, result)
 }
 
 func toCreateRoomInput(req createRoomRequest) (CreateRoomInput, error) {
@@ -351,6 +435,34 @@ func decodeActiveRoundLineup(raw json.RawMessage) (ActiveRoundLineup, error) {
 	return out, nil
 }
 
+func toSettleRoundInput(req settleRoundRequest) (SettleRoundInput, error) {
+	if req.GameType == nil || req.CycleNo == nil || req.RoundNo == nil || req.ParentParticipantID == nil {
+		return SettleRoundInput{}, ErrInvalidRoundInput
+	}
+	if len(req.ChipDeltas) == 0 || isJSONNull(req.ChipDeltas) {
+		return SettleRoundInput{}, ErrInvalidRoundInput
+	}
+	var rawDeltas map[string]*int
+	if err := json.Unmarshal(req.ChipDeltas, &rawDeltas); err != nil || rawDeltas == nil {
+		return SettleRoundInput{}, ErrInvalidRoundInput
+	}
+	deltas := make(map[string]int, len(rawDeltas))
+	for k, v := range rawDeltas {
+		if v == nil {
+			return SettleRoundInput{}, ErrInvalidRoundInput
+		}
+		deltas[k] = *v
+	}
+
+	return SettleRoundInput{
+		GameType:            *req.GameType,
+		CycleNo:             *req.CycleNo,
+		RoundNo:             *req.RoundNo,
+		ParentParticipantID: *req.ParentParticipantID,
+		ChipDeltas:          deltas,
+	}, nil
+}
+
 func isJSONNull(raw json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
@@ -359,10 +471,14 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidSessionID):
 		httpx.WriteValidationError(w, "セッションIDの形式が不正です")
+	case errors.Is(err, ErrInvalidParticipantID):
+		httpx.WriteValidationError(w, "参加者IDの形式が不正です")
 	case errors.Is(err, ErrInvalidInviteCode):
 		httpx.WriteValidationError(w, "招待コードを入力してください")
 	case errors.Is(err, ErrInvalidChips):
 		httpx.WriteValidationError(w, "初期チップと基本ベットは1以上の整数で指定してください")
+	case errors.Is(err, ErrInvalidChipAmount):
+		httpx.WriteValidationError(w, "追加チップは1以上10000000以下の整数で指定してください")
 	case errors.Is(err, ErrInvalidGameType):
 		httpx.WriteValidationError(w, "ゲーム種別はchinchiroまたはblackjackを指定してください")
 	case errors.Is(err, ErrInvalidPresentationFrequency):
@@ -375,12 +491,22 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, err error) {
 		httpx.WriteValidationError(w, "ラウンドラインナップの指定が不正です")
 	case errors.Is(err, ErrInvalidSpectators):
 		httpx.WriteValidationError(w, "観戦者IDの指定が不正です")
+	case errors.Is(err, ErrInvalidRoundInput):
+		httpx.WriteValidationError(w, "ラウンド精算の入力が不正です")
+	case errors.Is(err, ErrInvalidChipDeltas):
+		httpx.WriteError(w, http.StatusBadRequest, CodeInvalidChipDeltas, "チップ増減の合計は0である必要があります")
+	case errors.Is(err, ErrInvalidParticipant):
+		httpx.WriteError(w, http.StatusBadRequest, CodeInvalidParticipant, "ルームに所属しない参加者が含まれています")
 	case errors.Is(err, ErrNoUpdateFields):
 		httpx.WriteValidationError(w, "更新する項目を1つ以上指定してください")
 	case errors.Is(err, ErrForbidden):
 		httpx.WriteForbidden(w, "")
+	case errors.Is(err, ErrSessionFinished):
+		httpx.WriteError(w, http.StatusConflict, CodeSessionFinished, "終了済みのルームでは操作できません")
 	case errors.Is(err, ErrSessionNotFound):
 		httpx.WriteError(w, http.StatusNotFound, CodeSessionNotFound, "ルームが見つかりませんでした")
+	case errors.Is(err, ErrParticipantNotFound):
+		httpx.WriteError(w, http.StatusNotFound, CodeParticipantNotFound, "参加者が見つかりません")
 	case errors.Is(err, ErrRoomNotFound):
 		httpx.WriteNotFound(w, "ルームが見つかりません")
 	case errors.Is(err, ErrUserNotFound):

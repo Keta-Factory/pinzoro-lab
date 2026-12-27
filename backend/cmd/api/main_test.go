@@ -102,10 +102,11 @@ func (s *stubSessionService) ListHistory(_ context.Context, sub string, limit in
 }
 
 type stubRoomService struct {
-	lastOp   string
-	lastSub  string
-	lastID   string
-	lastCode string
+	lastOp     string
+	lastSub    string
+	lastID     string
+	lastPartID string
+	lastCode   string
 }
 
 func (s *stubRoomService) CreateRoom(_ context.Context, sub string, _ room.CreateRoomInput) (room.Session, error) {
@@ -154,6 +155,31 @@ func (s *stubRoomService) UpdateRoom(_ context.Context, sub, id string, _ room.U
 		Mode:     room.ModeOnline,
 		Status:   room.StatusPlaying,
 		Settings: json.RawMessage(`{}`),
+	}, nil
+}
+
+func (s *stubRoomService) AddChips(_ context.Context, sub, sessionID, participantID string, amount int) (room.Participant, error) {
+	s.lastOp = "add_chips"
+	s.lastSub = sub
+	s.lastID = sessionID
+	s.lastPartID = participantID
+	return room.Participant{
+		ID:           participantID,
+		SessionID:    sessionID,
+		DisplayName:  "Keita",
+		InitialChips: 1000,
+		AddedChips:   amount,
+		CurrentChips: 1000 + amount,
+	}, nil
+}
+
+func (s *stubRoomService) SettleRound(_ context.Context, sub, sessionID string, in room.SettleRoundInput) (room.SettleRoundResult, error) {
+	s.lastOp = "settle_round"
+	s.lastSub = sub
+	s.lastID = sessionID
+	return room.SettleRoundResult{
+		RoundNo: in.RoundNo,
+		Applied: true,
 	}, nil
 }
 
@@ -379,6 +405,7 @@ func TestNewRouterRoutes(t *testing.T) {
 
 	t.Run("room routes require auth and dispatch properly", func(t *testing.T) {
 		const targetID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+		const partID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 		cases := []struct {
 			name       string
 			method     string
@@ -388,11 +415,14 @@ func TestNewRouterRoutes(t *testing.T) {
 			wantOp     string
 			wantCode   string
 			wantID     string
+			wantPartID string
 		}{
-			{"create", http.MethodPost, "/rooms", `{"initialChips":1000,"baseBet":100}`, http.StatusCreated, "create", "", ""},
-			{"join", http.MethodPost, "/rooms/join", `{"inviteCode":"ABC234"}`, http.StatusOK, "join", "ABC234", ""},
-			{"snapshot", http.MethodGet, "/rooms/" + targetID, "", http.StatusOK, "snapshot", "", targetID},
-			{"update", http.MethodPatch, "/rooms/" + targetID, `{"status":"playing"}`, http.StatusOK, "update", "", targetID},
+			{"create", http.MethodPost, "/rooms", `{"initialChips":1000,"baseBet":100}`, http.StatusCreated, "create", "", "", ""},
+			{"join", http.MethodPost, "/rooms/join", `{"inviteCode":"ABC234"}`, http.StatusOK, "join", "ABC234", "", ""},
+			{"snapshot", http.MethodGet, "/rooms/" + targetID, "", http.StatusOK, "snapshot", "", targetID, ""},
+			{"update", http.MethodPatch, "/rooms/" + targetID, `{"status":"playing"}`, http.StatusOK, "update", "", targetID, ""},
+			{"add chips", http.MethodPost, "/rooms/" + targetID + "/participants/" + partID + "/chips", `{"amount":500}`, http.StatusOK, "add_chips", "", targetID, partID},
+			{"settle round", http.MethodPost, "/rooms/" + targetID + "/rounds", `{"gameType":"chinchiro","cycleNo":1,"roundNo":1,"parentParticipantId":"` + partID + `","chipDeltas":{}}`, http.StatusCreated, "settle_round", "", targetID, ""},
 		}
 
 		for _, tc := range cases {
@@ -412,6 +442,7 @@ func TestNewRouterRoutes(t *testing.T) {
 				roomSvc.lastSub = ""
 				roomSvc.lastCode = ""
 				roomSvc.lastID = ""
+				roomSvc.lastPartID = ""
 
 				res, err := handler(context.Background(), events.APIGatewayV2HTTPRequest{
 					RawPath:        tc.path,
@@ -429,6 +460,9 @@ func TestNewRouterRoutes(t *testing.T) {
 				}
 				if tc.wantID != "" && roomSvc.lastID != tc.wantID {
 					t.Fatalf("dispatched id=%q, want %q", roomSvc.lastID, tc.wantID)
+				}
+				if tc.wantPartID != "" && roomSvc.lastPartID != tc.wantPartID {
+					t.Fatalf("dispatched partID=%q, want %q", roomSvc.lastPartID, tc.wantPartID)
 				}
 			})
 		}

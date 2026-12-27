@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ const (
 	maxInviteCodeInputLen   = 32
 	maxSpectatorIDs         = 50
 	maxLineupChildIDs       = 20
+	maxRoundChipDeltas      = 50
 	maxEntityIDLen          = 128
 )
 
@@ -306,4 +308,85 @@ func isValidUUID(s string) bool {
 		}
 	}
 	return true
+}
+
+func validateSettleRoundInput(in SettleRoundInput) (SettleRoundInput, error) {
+	if !isValidGameType(in.GameType) {
+		return SettleRoundInput{}, ErrInvalidGameType
+	}
+	if in.CycleNo < 1 || in.CycleNo > math.MaxInt32 || in.RoundNo < 1 || in.RoundNo > math.MaxInt32 {
+		return SettleRoundInput{}, ErrInvalidRoundInput
+	}
+	if !isValidUUID(in.ParentParticipantID) {
+		return SettleRoundInput{}, ErrInvalidParticipantID
+	}
+	if in.ChipDeltas == nil || len(in.ChipDeltas) > maxRoundChipDeltas {
+		return SettleRoundInput{}, ErrInvalidRoundInput
+	}
+
+	normalized := make(map[string]int, len(in.ChipDeltas))
+	for rawID, delta := range in.ChipDeltas {
+		if !isValidUUID(rawID) {
+			return SettleRoundInput{}, ErrInvalidParticipantID
+		}
+		id := strings.ToLower(rawID)
+		if _, dup := normalized[id]; dup {
+			return SettleRoundInput{}, ErrInvalidRoundInput
+		}
+		normalized[id] = delta
+	}
+
+	var sum int64
+	for _, delta := range normalized {
+		if delta < math.MinInt32 || delta > math.MaxInt32 {
+			return SettleRoundInput{}, ErrInvalidRoundInput
+		}
+		sum += int64(delta)
+	}
+	if sum != 0 {
+		return SettleRoundInput{}, ErrInvalidChipDeltas
+	}
+
+	return SettleRoundInput{
+		GameType:            in.GameType,
+		CycleNo:             in.CycleNo,
+		RoundNo:             in.RoundNo,
+		ParentParticipantID: strings.ToLower(in.ParentParticipantID),
+		ChipDeltas:          normalized,
+	}, nil
+}
+
+func collectRoundParticipantIDs(in SettleRoundInput) []string {
+	seen := make(map[string]struct{}, len(in.ChipDeltas)+1)
+	seen[in.ParentParticipantID] = struct{}{}
+	for id := range in.ChipDeltas {
+		seen[id] = struct{}{}
+	}
+	ids := make([]string, 0, len(seen))
+	for id := range seen {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func clearPendingSettlement(settingsRaw []byte) (json.RawMessage, bool, error) {
+	trimmed := bytes.TrimSpace(settingsRaw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, false, nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &obj); err != nil {
+		return nil, false, nil
+	}
+	raw, exists := obj["pendingSettlement"]
+	if !exists || isJSONNull(raw) {
+		return nil, false, nil
+	}
+	obj["pendingSettlement"] = json.RawMessage("null")
+	updated, err := json.Marshal(obj)
+	if err != nil {
+		return nil, false, err
+	}
+	return updated, true, nil
 }

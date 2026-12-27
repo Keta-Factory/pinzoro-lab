@@ -24,22 +24,33 @@ const (
 	defaultMaxRolls              = 3
 	defaultChipTheme             = "classic"
 
+	MaxAddChipsAmount = 10_000_000
+
 	ReasonParticipantJoined = "participant_joined"
 	ReasonSessionUpdated    = "session_updated"
+	ReasonChipsAdded        = "chips_added"
+	ReasonRoundSettled      = "round_settled"
 )
 
 var (
 	ErrInvalidSessionID             = errors.New("invalid_session_id")
+	ErrInvalidParticipantID         = errors.New("invalid_participant_id")
 	ErrInvalidInviteCode            = errors.New("invalid_invite_code")
 	ErrInvalidChips                 = errors.New("invalid_chips")
+	ErrInvalidChipAmount            = errors.New("invalid_chip_amount")
 	ErrInvalidGameType              = errors.New("invalid_game_type")
 	ErrInvalidPresentationFrequency = errors.New("invalid_presentation_frequency")
 	ErrInvalidChinchiroRates        = errors.New("invalid_chinchiro_rates")
 	ErrInvalidStatus                = errors.New("invalid_status")
 	ErrInvalidLineup                = errors.New("invalid_lineup")
 	ErrInvalidSpectators            = errors.New("invalid_spectators")
+	ErrInvalidRoundInput            = errors.New("invalid_round_input")
+	ErrInvalidChipDeltas            = errors.New("invalid_chip_deltas")
 	ErrNoUpdateFields               = errors.New("no_update_fields")
 	ErrForbidden                    = errors.New("forbidden")
+	ErrSessionFinished              = errors.New("session_finished")
+	ErrParticipantNotFound          = errors.New("participant_not_found")
+	ErrInvalidParticipant           = errors.New("invalid_participant")
 )
 
 type RoomNotifier interface {
@@ -152,6 +163,19 @@ type createRoomSettings struct {
 	ActiveRoundLineup     *ActiveRoundLineup        `json:"activeRoundLineup"`
 }
 
+type SettleRoundInput struct {
+	GameType            string
+	CycleNo             int
+	RoundNo             int
+	ParentParticipantID string
+	ChipDeltas          map[string]int
+}
+
+type SettleRoundResult struct {
+	RoundNo int  `json:"roundNo"`
+	Applied bool `json:"applied"`
+}
+
 type Store interface {
 	ResolveUser(ctx context.Context, authSubject string) (UserInfo, error)
 	CreateOnlineRoom(ctx context.Context, host UserInfo, initialChips int, settingsJSON json.RawMessage) (Session, error)
@@ -160,6 +184,8 @@ type Store interface {
 	ListParticipants(ctx context.Context, sessionID string) ([]Participant, error)
 	GetRoundSummary(ctx context.Context, sessionID string) (int, *LastRoundSummary, error)
 	UpdateOnlineRoom(ctx context.Context, sessionID, hostUserID string, patch UpdateRoomInput) (Session, error)
+	AddParticipantChips(ctx context.Context, sessionID, participantID, callerUserID string, amount int) (Participant, error)
+	SettleOnlineRound(ctx context.Context, sessionID, callerUserID string, in SettleRoundInput) (SettleRoundResult, error)
 }
 
 type Service struct {
@@ -322,6 +348,58 @@ func (s *Service) UpdateRoom(ctx context.Context, authSubject, sessionID string,
 	s.notify(ctx, updated.ID, ReasonSessionUpdated)
 	updated.Settings = normalizeStoredSettings(updated.Settings)
 	return updated, nil
+}
+
+func (s *Service) AddChips(ctx context.Context, authSubject, sessionID, participantID string, amount int) (Participant, error) {
+	if !isValidUUID(sessionID) {
+		return Participant{}, ErrInvalidSessionID
+	}
+	if !isValidUUID(participantID) {
+		return Participant{}, ErrInvalidParticipantID
+	}
+	if amount < 1 || amount > MaxAddChipsAmount {
+		return Participant{}, ErrInvalidChipAmount
+	}
+
+	me, err := s.store.ResolveUser(ctx, authSubject)
+	if err != nil {
+		return Participant{}, err
+	}
+
+	updated, err := s.store.AddParticipantChips(ctx, strings.ToLower(sessionID), strings.ToLower(participantID), me.ID, amount)
+	if err != nil {
+		return Participant{}, err
+	}
+
+	s.notify(ctx, updated.SessionID, ReasonChipsAdded)
+	return updated, nil
+}
+
+func (s *Service) SettleRound(ctx context.Context, authSubject, sessionID string, in SettleRoundInput) (SettleRoundResult, error) {
+	if !isValidUUID(sessionID) {
+		return SettleRoundResult{}, ErrInvalidSessionID
+	}
+
+	validated, err := validateSettleRoundInput(in)
+	if err != nil {
+		return SettleRoundResult{}, err
+	}
+
+	me, err := s.store.ResolveUser(ctx, authSubject)
+	if err != nil {
+		return SettleRoundResult{}, err
+	}
+
+	normalizedSessionID := strings.ToLower(sessionID)
+	result, err := s.store.SettleOnlineRound(ctx, normalizedSessionID, me.ID, validated)
+	if err != nil {
+		return SettleRoundResult{}, err
+	}
+
+	if result.Applied {
+		s.notify(ctx, normalizedSessionID, ReasonRoundSettled)
+	}
+	return result, nil
 }
 
 func (s *Service) notify(ctx context.Context, sessionID, reason string) {

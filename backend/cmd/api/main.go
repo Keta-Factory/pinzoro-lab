@@ -84,5 +84,7 @@ func newRouter(
 	mux.Handle("POST /rooms/join", httpx.RequireAuth(http.HandlerFunc(roomHandler.HandleJoin)))
 	mux.Handle("GET /rooms/{sessionId}", httpx.RequireAuth(http.HandlerFunc(roomHandler.HandleGetSnapshot)))
 	mux.Handle("PATCH /rooms/{sessionId}", httpx.RequireAuth(http.HandlerFunc(roomHandler.HandleUpdate)))
+	mux.Handle("POST /rooms/{sessionId}/participants/{participantId}/chips", httpx.RequireAuth(http.HandlerFunc(roomHandler.HandleAddChips)))
+	mux.Handle("POST /rooms/{sessionId}/rounds", httpx.RequireAuth(http.HandlerFunc(roomHandler.HandleSettleRound)))
 	return mux
 }
