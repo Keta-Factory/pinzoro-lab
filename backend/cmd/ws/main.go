@@ -6,17 +6,20 @@ import (
 	"os"
 
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/auth"
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/db"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/ws"
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
 )
 
 const (
 	defaultTableName     = "pinzoro-lab-dev-ws-connections"
 	defaultIndexName     = "connectionId-index"
 	defaultClerkAudience = "pinzoro-lab-api"
+	defaultSSMParamName  = "/pinzoro-lab/dev/database-url"
 )
 
 func main() {
@@ -45,11 +48,17 @@ func main() {
 	if clerkAudience == "" {
 		clerkAudience = defaultClerkAudience
 	}
+	paramName := os.Getenv("DATABASE_URL_SSM_PARAM")
+	if paramName == "" {
+		paramName = defaultSSMParamName
+	}
 
 	store := ws.NewDynamoStore(dynamodb.NewFromConfig(cfg), tableName, indexName)
 	broadcasterFactory := ws.NewAPIGatewayBroadcasterFactory(cfg)
 	verifier := auth.NewJWKSVerifier(clerkIssuer, clerkAudience, nil, nil)
-	handler := ws.NewHandler(store, broadcasterFactory, verifier, nil, func(route string, err error) {
+	connector := db.NewConnector(ssm.NewFromConfig(cfg), paramName)
+	checker := ws.NewPGMembershipChecker(connector)
+	handler := ws.NewHandler(store, broadcasterFactory, verifier, checker, nil, func(route string, err error) {
 		logger.Error("ws_handler_failed", "route", route, "reason", err.Error())
 	})
 

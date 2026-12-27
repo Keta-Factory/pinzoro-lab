@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/db"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/friend"
@@ -13,12 +14,18 @@ import (
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/room"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/session"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/user"
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/ws"
 	"github.com/aws/aws-lambda-go/lambda"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 )
 
-const defaultSSMParamName = "/pinzoro-lab/dev/database-url"
+const (
+	defaultSSMParamName     = "/pinzoro-lab/dev/database-url"
+	defaultWSConnectionsGSI = "connectionId-index"
+)
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -47,12 +54,32 @@ func main() {
 	sessionHandler := session.NewHandler(session.NewService(session.NewRepository(connector)), func(err error) {
 		logger.Error("session_api_failed", "reason", err.Error())
 	})
-	roomHandler := room.NewHandler(room.NewService(room.NewRepository(connector), nil), func(err error) {
+	roomNotifier := newRoomNotifier(cfg, os.Getenv, logger)
+	roomHandler := room.NewHandler(room.NewService(room.NewRepository(connector), roomNotifier), func(err error) {
 		logger.Error("room_api_failed", "reason", err.Error())
 	})
 
 	mux := newRouter(healthHandler, userHandler, friendHandler, sessionHandler, roomHandler)
 	lambda.Start(httpx.NewLambdaHandler(mux, logger))
+}
+
+func newRoomNotifier(cfg aws.Config, getenv func(string) string, logger *slog.Logger) room.RoomNotifier {
+	wsEndpoint := strings.TrimSpace(getenv("WS_MANAGEMENT_ENDPOINT"))
+	wsTable := strings.TrimSpace(getenv("WS_CONNECTIONS_TABLE"))
+	if wsEndpoint == "" || wsTable == "" {
+		return nil
+	}
+	wsIndex := strings.TrimSpace(getenv("WS_CONNECTIONS_GSI"))
+	if wsIndex == "" {
+		wsIndex = defaultWSConnectionsGSI
+	}
+	store := ws.NewDynamoStore(dynamodb.NewFromConfig(cfg), wsTable, wsIndex)
+	broadcaster := ws.NewStaticAPIGatewayBroadcaster(cfg, wsEndpoint)
+	return ws.NewRoomNotifier(store, broadcaster, func(err error) {
+		if logger != nil {
+			logger.Warn("ws_notify_failed", "reason", err.Error())
+		}
+	})
 }
 
 func newRouter(

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewaymanagementapi"
@@ -16,13 +17,21 @@ type APIGatewayBroadcaster struct {
 	client *apigatewaymanagementapi.Client
 }
 
+func NewStaticAPIGatewayBroadcaster(cfg aws.Config, endpoint string) *APIGatewayBroadcaster {
+	trimmed := strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	if strings.HasPrefix(trimmed, "wss://") {
+		trimmed = "https://" + strings.TrimPrefix(trimmed, "wss://")
+	}
+	client := apigatewaymanagementapi.NewFromConfig(cfg, func(o *apigatewaymanagementapi.Options) {
+		o.BaseEndpoint = aws.String(trimmed)
+	})
+	return &APIGatewayBroadcaster{client: client}
+}
+
 func NewAPIGatewayBroadcasterFactory(cfg aws.Config) BroadcasterFactory {
 	return func(domainName, stage string) Broadcaster {
 		endpoint := fmt.Sprintf("https://%s/%s", domainName, stage)
-		client := apigatewaymanagementapi.NewFromConfig(cfg, func(o *apigatewaymanagementapi.Options) {
-			o.BaseEndpoint = aws.String(endpoint)
-		})
-		return &APIGatewayBroadcaster{client: client}
+		return NewStaticAPIGatewayBroadcaster(cfg, endpoint)
 	}
 }
 
