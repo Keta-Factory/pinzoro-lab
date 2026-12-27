@@ -91,7 +91,7 @@ interface OnlineRoomSessionState {
 }
 
 export function useOnlineRoomSession(sessionId: string): OnlineRoomSessionState {
-  const { user } = useAuth();
+  const { loading: authLoading, user } = useAuth();
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [trackedRound, setTrackedRound] = useState<TrackedActiveRound | null>(null);
   const [lastEventText, setLastEventText] = useState<string>("ルーム待機中");
@@ -439,6 +439,7 @@ export function useOnlineRoomSession(sessionId: string): OnlineRoomSessionState 
   );
 
   useEffect(() => {
+    if (authLoading) return;
     void refresh();
     if (!sessionId) return;
     isChannelSubscribedRef.current = false;
@@ -520,6 +521,7 @@ export function useOnlineRoomSession(sessionId: string): OnlineRoomSessionState 
       channelRef.current = null;
     };
   }, [
+    authLoading,
     sessionId,
     refresh,
     chinchiroBridge,
