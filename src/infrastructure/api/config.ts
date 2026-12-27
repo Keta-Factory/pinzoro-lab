@@ -3,7 +3,15 @@ export const CLERK_JWT_TEMPLATE = "pinzoro-api";
 export function getApiBaseUrl(): string | null {
   const raw = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
   if (!raw) return null;
-  return raw.replace(/\/+$/, "");
+  const normalized = raw.replace(/\/+$/, "");
+  return normalized || null;
+}
+
+export function getWsBaseUrl(): string | null {
+  const raw = process.env.EXPO_PUBLIC_WS_BASE_URL?.trim();
+  if (!raw) return null;
+  const normalized = raw.replace(/\/+$/, "");
+  return normalized || null;
 }
 
 export function getClerkPublishableKey(): string | null {
