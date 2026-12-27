@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/db"
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/friend"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/health"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/httpx"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/user"
@@ -38,12 +39,15 @@ func main() {
 	userHandler := user.NewHandler(user.NewRepository(connector), func(err error) {
 		logger.Error("user_me_failed", "reason", err.Error())
 	})
+	friendHandler := friend.NewHandler(friend.NewService(friend.NewRepository(connector)), func(err error) {
+		logger.Error("friend_api_failed", "reason", err.Error())
+	})
 
-	mux := newRouter(healthHandler, userHandler)
+	mux := newRouter(healthHandler, userHandler, friendHandler)
 	lambda.Start(httpx.NewLambdaHandler(mux, logger))
 }
 
-func newRouter(healthHandler *health.Handler, userHandler *user.Handler) *http.ServeMux {
+func newRouter(healthHandler *health.Handler, userHandler *user.Handler, friendHandler *friend.Handler) *http.ServeMux {
 	mux := httpx.NewMux()
 	mux.HandleFunc("GET /health/db", func(w http.ResponseWriter, r *http.Request) {
 		res := healthHandler.HandleDBHealth(r.Context())
@@ -55,5 +59,10 @@ func newRouter(healthHandler *health.Handler, userHandler *user.Handler) *http.S
 	})
 	mux.Handle("GET /me", httpx.RequireAuth(http.HandlerFunc(userHandler.HandleMe)))
 	mux.Handle("PATCH /me", httpx.RequireAuth(http.HandlerFunc(userHandler.HandleUpdateMe)))
+	mux.Handle("GET /friends", httpx.RequireAuth(http.HandlerFunc(friendHandler.HandleListFriends)))
+	mux.Handle("GET /friends/lookup", httpx.RequireAuth(http.HandlerFunc(friendHandler.HandleLookup)))
+	mux.Handle("POST /friends/requests", httpx.RequireAuth(http.HandlerFunc(friendHandler.HandleSendRequest)))
+	mux.Handle("POST /friends/{friendshipId}/accept", httpx.RequireAuth(http.HandlerFunc(friendHandler.HandleAccept)))
+	mux.Handle("DELETE /friends/{friendshipId}", httpx.RequireAuth(http.HandlerFunc(friendHandler.HandleDelete)))
 	return mux
 }
