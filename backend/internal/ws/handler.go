@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/auth"
 	"github.com/aws/aws-lambda-go/events"
 )
 
@@ -20,7 +21,7 @@ const (
 var ErrConnectionGone = errors.New("connection_gone")
 
 type ConnectionStore interface {
-	Put(ctx context.Context, roomID, connectionID string, expiresAt int64) error
+	Put(ctx context.Context, roomID, connectionID, userID string, expiresAt int64) error
 	Delete(ctx context.Context, roomID, connectionID string) error
 	DeleteByConnectionID(ctx context.Context, connectionID string) error
 	FindRoomByConnectionID(ctx context.Context, connectionID string) (string, error)
@@ -47,6 +48,7 @@ type broadcastPayload struct {
 type Handler struct {
 	store              ConnectionStore
 	broadcasterFactory BroadcasterFactory
+	verifier           auth.TokenVerifier
 	now                func() time.Time
 	onErr              func(route string, err error)
 }
@@ -54,6 +56,7 @@ type Handler struct {
 func NewHandler(
 	store ConnectionStore,
 	broadcasterFactory BroadcasterFactory,
+	verifier auth.TokenVerifier,
 	now func() time.Time,
 	onErr func(route string, err error),
 ) *Handler {
@@ -63,6 +66,7 @@ func NewHandler(
 	return &Handler{
 		store:              store,
 		broadcasterFactory: broadcasterFactory,
+		verifier:           verifier,
 		now:                now,
 		onErr:              onErr,
 	}
@@ -77,12 +81,28 @@ func (h *Handler) Handle(ctx context.Context, req events.APIGatewayWebsocketProx
 
 	switch routeKey {
 	case "$connect":
+		if h.verifier == nil {
+			h.logErr(routeKey, errors.New("verifier_unconfigured"))
+			return jsonResponse(http.StatusInternalServerError, `{"error":"internal_error"}`)
+		}
+		rawToken := extractConnectToken(req)
+		if rawToken == "" {
+			return jsonResponse(http.StatusUnauthorized, `{"error":"unauthorized"}`)
+		}
+		identity, err := h.verifier.Verify(ctx, rawToken)
+		if err != nil {
+			if errors.Is(err, auth.ErrJWKSFetch) {
+				h.logErr(routeKey, err)
+				return jsonResponse(http.StatusServiceUnavailable, `{"error":"auth_unavailable"}`)
+			}
+			return jsonResponse(http.StatusUnauthorized, `{"error":"unauthorized"}`)
+		}
 		roomID := strings.TrimSpace(req.QueryStringParameters["roomId"])
 		if roomID == "" || len(roomID) > maxRoomIDLength {
 			return jsonResponse(http.StatusBadRequest, `{"error":"invalid_room_id"}`)
 		}
 		expiresAt := h.now().Add(defaultTTLDuration).Unix()
-		if err := h.store.Put(ctx, roomID, connectionID, expiresAt); err != nil {
+		if err := h.store.Put(ctx, roomID, connectionID, identity.Subject, expiresAt); err != nil {
 			h.logErr(routeKey, err)
 			return jsonResponse(http.StatusInternalServerError, `{"error":"internal_error"}`)
 		}
@@ -156,6 +176,21 @@ func (h *Handler) handleSend(
 	}
 
 	return jsonResponse(http.StatusOK, `{"status":"sent"}`)
+}
+
+func extractConnectToken(req events.APIGatewayWebsocketProxyRequest) string {
+	if tok := strings.TrimSpace(req.QueryStringParameters["token"]); tok != "" {
+		return tok
+	}
+	for k, v := range req.Headers {
+		if strings.EqualFold(k, "Authorization") {
+			trimmed := strings.TrimSpace(v)
+			if len(trimmed) > 7 && strings.EqualFold(trimmed[:7], "Bearer ") {
+				return strings.TrimSpace(trimmed[7:])
+			}
+		}
+	}
+	return ""
 }
 
 func (h *Handler) logErr(route string, err error) {

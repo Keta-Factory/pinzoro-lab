@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/auth"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/ws"
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
@@ -13,8 +14,9 @@ import (
 )
 
 const (
-	defaultTableName = "pinzoro-lab-dev-ws-connections"
-	defaultIndexName = "connectionId-index"
+	defaultTableName     = "pinzoro-lab-dev-ws-connections"
+	defaultIndexName     = "connectionId-index"
+	defaultClerkAudience = "pinzoro-lab-api"
 )
 
 func main() {
@@ -34,10 +36,20 @@ func main() {
 	if indexName == "" {
 		indexName = defaultIndexName
 	}
+	clerkIssuer := os.Getenv("CLERK_ISSUER")
+	if clerkIssuer == "" {
+		logger.Error("clerk_issuer_missing")
+		os.Exit(1)
+	}
+	clerkAudience := os.Getenv("CLERK_AUDIENCE")
+	if clerkAudience == "" {
+		clerkAudience = defaultClerkAudience
+	}
 
 	store := ws.NewDynamoStore(dynamodb.NewFromConfig(cfg), tableName, indexName)
 	broadcasterFactory := ws.NewAPIGatewayBroadcasterFactory(cfg)
-	handler := ws.NewHandler(store, broadcasterFactory, nil, func(route string, err error) {
+	verifier := auth.NewJWKSVerifier(clerkIssuer, clerkAudience, nil, nil)
+	handler := ws.NewHandler(store, broadcasterFactory, verifier, nil, func(route string, err error) {
 		logger.Error("ws_handler_failed", "route", route, "reason", err.Error())
 	})
 
