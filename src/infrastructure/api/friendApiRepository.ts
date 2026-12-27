@@ -1,6 +1,14 @@
 import { z } from "zod";
 import type { ApiClient } from "@/infrastructure/api/apiClient";
-import type { FriendItem } from "@/infrastructure/db/friendRepository";
+
+export interface FriendItem {
+  readonly friendshipId: string;
+  readonly peerUserId: string;
+  readonly displayName: string;
+  readonly friendCode: string;
+  readonly status: "pending" | "accepted";
+  readonly direction: "incoming" | "outgoing" | "accepted";
+}
 
 const FriendItemSchema = z.object({
   friendshipId: z.string().uuid(),

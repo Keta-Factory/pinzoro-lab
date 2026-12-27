@@ -1,5 +1,13 @@
 import { z } from "zod";
+import { resolveConfiguredApiClient } from "@/infrastructure/api/apiClient";
+import {
+  createFriendApiRepository,
+  type FriendApiRepository,
+  type FriendItem,
+} from "@/infrastructure/api/friendApiRepository";
 import { getSupabaseClient } from "@/infrastructure/supabase/client";
+
+export type { FriendItem };
 
 const FriendshipRowSchema = z.object({
   id: z.string().uuid(),
@@ -15,13 +23,9 @@ const PublicProfileRowSchema = z.object({
   friend_code: z.string().min(1),
 });
 
-export interface FriendItem {
-  readonly friendshipId: string;
-  readonly peerUserId: string;
-  readonly displayName: string;
-  readonly friendCode: string;
-  readonly status: "pending" | "accepted";
-  readonly direction: "incoming" | "outgoing" | "accepted";
+function resolveFriendApiRepository(): FriendApiRepository | null {
+  const client = resolveConfiguredApiClient();
+  return client ? createFriendApiRepository(client) : null;
 }
 
 function requireClient() {
@@ -34,6 +38,9 @@ function requireClient() {
 
 export const supabaseFriendRepository = {
   async listFriends(currentUserId: string): Promise<FriendItem[]> {
+    const api = resolveFriendApiRepository();
+    if (api) return api.listFriends(currentUserId);
+
     const client = requireClient();
 
     const rowsRes = await client
@@ -91,6 +98,9 @@ export const supabaseFriendRepository = {
   },
 
   async sendRequestByCode(friendCode: string): Promise<void> {
+    const api = resolveFriendApiRepository();
+    if (api) return api.sendRequestByCode(friendCode);
+
     const client = requireClient();
     const normalized = friendCode.trim().toUpperCase();
     if (normalized.length < 4) {
@@ -112,6 +122,9 @@ export const supabaseFriendRepository = {
   },
 
   async acceptRequest(friendshipId: string): Promise<void> {
+    const api = resolveFriendApiRepository();
+    if (api) return api.acceptRequest(friendshipId);
+
     const client = requireClient();
     const { error } = await client
       .from("friendships")
@@ -121,6 +134,9 @@ export const supabaseFriendRepository = {
   },
 
   async removeFriendship(friendshipId: string): Promise<void> {
+    const api = resolveFriendApiRepository();
+    if (api) return api.removeFriendship(friendshipId);
+
     const client = requireClient();
     const { error } = await client.from("friendships").delete().eq("id", friendshipId);
     if (error) throw new Error(error.message);

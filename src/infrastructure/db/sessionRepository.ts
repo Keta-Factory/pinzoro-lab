@@ -1,14 +1,17 @@
 import * as Crypto from "expo-crypto";
 import type { ChinchiroHandRateSetting } from "@/domain/games/chinchiro/gameSettings";
-import {
-  DEFAULT_PRESENTATION_FREQUENCY,
-  type PresentationFrequency,
-} from "@/domain/games/chinchiro/presentationFrequency.data";
-import type { ReplayRound } from "@/domain/session/replay";
+import { DEFAULT_PRESENTATION_FREQUENCY } from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { GameType } from "@/domain/session/session";
+import { resolveConfiguredApiClient } from "@/infrastructure/api/apiClient";
+import {
+  type CreateOnlineRoomInput,
+  createSessionApiRepository,
+  type RoomSnapshot,
+  type SessionApiRepository,
+  type SessionHistoryItem,
+} from "@/infrastructure/api/sessionApiRepository";
 import {
   type AppUserRecord,
-  type LastRoundSummary,
   type ParsedSessionHistoryRow,
   type ParticipantRecord,
   parseParticipantRow,
@@ -34,6 +37,8 @@ import {
 } from "@/infrastructure/db/sessionSettings.schema";
 import { getSupabaseClient } from "@/infrastructure/supabase/client";
 
+export type { CreateOnlineRoomInput, RoomSnapshot, SessionHistoryItem };
+
 const INVITE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const HISTORY_SESSION_LIMIT = 30;
 const ROUNDS_PAGE_SIZE = 500;
@@ -43,26 +48,9 @@ function generateInviteCode(length = 6): string {
   return Array.from(bytes, (b) => INVITE_CODE_ALPHABET[b % INVITE_CODE_ALPHABET.length]).join("");
 }
 
-export interface RoomSnapshot {
-  readonly session: SessionRecord;
-  readonly participants: readonly ParticipantRecord[];
-  readonly roundCount: number;
-  readonly lastRound: LastRoundSummary | null;
-}
-
-export interface SessionHistoryItem {
-  readonly session: SessionRecord;
-  readonly participants: readonly ParticipantRecord[];
-  readonly rounds: readonly ReplayRound[];
-}
-
-export interface CreateOnlineRoomInput {
-  readonly hostUser: AppUserRecord;
-  readonly gameType?: GameType;
-  readonly initialChips: number;
-  readonly baseBet: number;
-  readonly presentationFrequency?: PresentationFrequency;
-  readonly chinchiroRates?: ChinchiroHandRateSetting;
+function resolveSessionApiRepository(): SessionApiRepository | null {
+  const client = resolveConfiguredApiClient();
+  return client ? createSessionApiRepository(client) : null;
 }
 
 function requireClient() {
@@ -106,6 +94,9 @@ async function fetchOnlineSessionRounds(
 
 export const supabaseSessionRepository = {
   async createOnlineRoom(input: CreateOnlineRoomInput): Promise<SessionRecord> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.createOnlineRoom(input);
+
     const client = requireClient();
     const inviteCode = generateInviteCode();
     const validatedChinchiroRates =
@@ -161,6 +152,9 @@ export const supabaseSessionRepository = {
   },
 
   async joinRoomByInviteCode(inviteCode: string): Promise<string> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.joinRoomByInviteCode(inviteCode);
+
     const client = requireClient();
     const normalized = inviteCode.trim().toUpperCase();
     if (normalized.length === 0) {
@@ -177,6 +171,9 @@ export const supabaseSessionRepository = {
   },
 
   async loadRoomSnapshot(sessionId: string): Promise<RoomSnapshot> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.loadRoomSnapshot(sessionId);
+
     const client = requireClient();
 
     const [sessionRes, participantsRes, roundsRes] = await Promise.all([
@@ -211,6 +208,9 @@ export const supabaseSessionRepository = {
     sessionId: string,
     status: "playing" | "finished",
   ): Promise<SessionRecord> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.updateSessionStatus(sessionId, status);
+
     const client = requireClient();
     const payload =
       status === "finished" ? { status, ended_at: new Date().toISOString() } : { status };
@@ -230,6 +230,9 @@ export const supabaseSessionRepository = {
     currentSettings: SessionSettings,
     activeRoundLineup: ActiveRoundLineup,
   ): Promise<SessionRecord> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.startOnlineSessionWithLineup(sessionId, currentSettings, activeRoundLineup);
+
     const client = requireClient();
     const updated = await client
       .from("sessions")
@@ -253,6 +256,9 @@ export const supabaseSessionRepository = {
     currentSettings: SessionSettings,
     activeRoundLineup: ActiveRoundLineup | null,
   ): Promise<SessionRecord> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.updateSessionActiveLineup(sessionId, currentSettings, activeRoundLineup);
+
     const client = requireClient();
     const updated = await client
       .from("sessions")
@@ -275,6 +281,11 @@ export const supabaseSessionRepository = {
     currentSettings: SessionSettings,
     shortageSpectatorIds: readonly string[],
   ): Promise<SessionRecord> {
+    const api = resolveSessionApiRepository();
+    if (api) {
+      return api.updateSessionShortageSpectators(sessionId, currentSettings, shortageSpectatorIds);
+    }
+
     const client = requireClient();
     const updated = await client
       .from("sessions")
@@ -297,6 +308,9 @@ export const supabaseSessionRepository = {
     currentSettings: SessionSettings,
     gameType: GameType,
   ): Promise<SessionRecord> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.updateSessionGameType(sessionId, currentSettings, gameType);
+
     const client = requireClient();
     const updated = await client
       .from("sessions")
@@ -320,6 +334,9 @@ export const supabaseSessionRepository = {
     currentSettings: SessionSettings,
     chinchiroRates: ChinchiroHandRateSetting,
   ): Promise<SessionRecord> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.updateSessionChinchiroRates(sessionId, currentSettings, chinchiroRates);
+
     const validated = parseChinchiroHandRateSetting(chinchiroRates);
     const client = requireClient();
     const updated = await client
@@ -339,13 +356,30 @@ export const supabaseSessionRepository = {
   },
 
   async recordOnlineRound(input: RecordOnlineRoundInput): Promise<void> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.recordOnlineRound(input);
+
     await executeRecordOnlineRound(requireClient(), input);
   },
 
   async addChipsToParticipant(input: {
+    readonly sessionId: string;
     readonly participantId: string;
     readonly amount: number;
   }): Promise<void> {
+    const api = resolveSessionApiRepository();
+    if (api) {
+      const sessionId = input.sessionId.trim();
+      if (!sessionId) {
+        throw new Error("セッションIDの形式が不正です");
+      }
+      return api.addChipsToParticipant({
+        sessionId,
+        participantId: input.participantId,
+        amount: input.amount,
+      });
+    }
+
     if (!Number.isInteger(input.amount) || input.amount <= 0) {
       throw new Error("追加チップは正の整数である必要があります");
     }
@@ -367,6 +401,9 @@ export const supabaseSessionRepository = {
       readonly currentChips: number;
     }[];
   }): Promise<string> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.saveLocalSessionHistory(input);
+
     const client = requireClient();
     const now = new Date().toISOString();
 
@@ -404,6 +441,9 @@ export const supabaseSessionRepository = {
   },
 
   async listUserSessionHistory(userId: string): Promise<SessionHistoryItem[]> {
+    const api = resolveSessionApiRepository();
+    if (api) return api.listUserSessionHistory(userId);
+
     const client = requireClient();
 
     const memberships = await client

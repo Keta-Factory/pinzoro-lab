@@ -345,6 +345,7 @@ describe("recordOnlineRound 残高更新直後の反映済みID保存失敗と�
     });
 
     await supabaseSessionRepository.addChipsToParticipant({
+      sessionId: SESSION_ID,
       participantId: PLAYER_A,
       amount: 500,
     });

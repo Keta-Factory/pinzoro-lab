@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { ChinchiroHandRateSetting } from "@/domain/games/chinchiro/gameSettings";
+import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
+import type { ReplayRound } from "@/domain/session/replay";
 import type { GameType } from "@/domain/session/session";
 import type { ApiClient } from "@/infrastructure/api/apiClient";
 import {
@@ -12,11 +14,6 @@ import {
   toOnlineReplayRounds,
 } from "@/infrastructure/db/mappers";
 import type { RecordOnlineRoundInput } from "@/infrastructure/db/onlineRoundSettlement";
-import type {
-  CreateOnlineRoomInput,
-  RoomSnapshot,
-  SessionHistoryItem,
-} from "@/infrastructure/db/sessionRepository";
 import {
   type ActiveRoundLineup,
   parseChinchiroHandRateSetting,
@@ -90,6 +87,28 @@ const ListHistoryResponseSchema = z.object({
 });
 
 type ApiSessionPayload = z.infer<typeof ApiSessionSchema>;
+
+export interface RoomSnapshot {
+  readonly session: SessionRecord;
+  readonly participants: readonly ParticipantRecord[];
+  readonly roundCount: number;
+  readonly lastRound: LastRoundSummary | null;
+}
+
+export interface SessionHistoryItem {
+  readonly session: SessionRecord;
+  readonly participants: readonly ParticipantRecord[];
+  readonly rounds: readonly ReplayRound[];
+}
+
+export interface CreateOnlineRoomInput {
+  readonly hostUser: AppUserRecord;
+  readonly gameType?: GameType;
+  readonly initialChips: number;
+  readonly baseBet: number;
+  readonly presentationFrequency?: PresentationFrequency;
+  readonly chinchiroRates?: ChinchiroHandRateSetting;
+}
 
 export type CreateOnlineRoomApiInput = Omit<CreateOnlineRoomInput, "hostUser"> & {
   readonly hostUser?: AppUserRecord;
@@ -318,10 +337,15 @@ export function createSessionApiRepository(client: ApiClient): SessionApiReposit
       );
     },
 
-    async updateSessionActiveLineup(sessionId, _currentSettings, activeRoundLineup) {
+    async updateSessionActiveLineup(sessionId, currentSettings, activeRoundLineup) {
       return patchRoom(
         sessionId,
-        { activeRoundLineup },
+        {
+          activeRoundLineup,
+          ...(currentSettings.shortageSpectatorIds !== undefined
+            ? { shortageSpectatorIds: [...currentSettings.shortageSpectatorIds] }
+            : {}),
+        },
         "ラウンドラインナップの更新に失敗しました",
       );
     },

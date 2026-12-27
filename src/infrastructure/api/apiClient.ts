@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { getApiToken } from "@/infrastructure/api/authTokenProvider";
+import { getApiBaseUrl, isAwsClerkConfigured } from "@/infrastructure/api/config";
 
 const ApiErrorBodySchema = z.object({
   error: z.string().trim().min(1),
@@ -193,4 +195,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return request("DELETE", path, undefined, requestOptions);
     },
   };
+}
+
+export function resolveConfiguredApiClient(): ApiClient | null {
+  if (!isAwsClerkConfigured()) return null;
+  const apiBaseUrl = getApiBaseUrl();
+  if (!apiBaseUrl) return null;
+  return createApiClient({
+    apiBaseUrl,
+    getToken: getApiToken,
+  });
 }

@@ -1,10 +1,10 @@
+import { getApiToken } from "@/infrastructure/api/authTokenProvider";
+import { getWsBaseUrl, isAwsClerkConfigured } from "@/infrastructure/api/config";
 import { parseRoomEvent, type RoomEvent } from "@/infrastructure/db/mappers";
+import { type RoomChannel, subscribeAwsOnlineRoom } from "@/infrastructure/realtime/awsRoomChannel";
 import { getSupabaseClient } from "@/infrastructure/supabase/client";
 
-export interface RoomChannel {
-  broadcast(event: RoomEvent): Promise<void>;
-  unsubscribe(): void;
-}
+export type { RoomChannel };
 
 export function subscribeOnlineRoom(
   sessionId: string,
@@ -14,6 +14,20 @@ export function subscribeOnlineRoom(
     readonly onSubscribed?: () => void;
   },
 ): RoomChannel {
+  if (isAwsClerkConfigured()) {
+    const wsBaseUrl = getWsBaseUrl();
+    if (!wsBaseUrl) {
+      return {
+        broadcast: async () => undefined,
+        unsubscribe: () => undefined,
+      };
+    }
+    return subscribeAwsOnlineRoom(sessionId, handlers, {
+      wsBaseUrl,
+      getToken: getApiToken,
+    });
+  }
+
   const client = getSupabaseClient();
   if (!client) {
     return {
