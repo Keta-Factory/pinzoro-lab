@@ -18,6 +18,13 @@ const (
 	maxInsertAttempts  = 3
 )
 
+var (
+	ErrUserQuery           = errors.New("user_query_failed")
+	ErrUserInsert          = errors.New("user_insert_failed")
+	ErrFriendCodeGen       = errors.New("friend_code_gen_failed")
+	ErrFriendCodeCollision = errors.New("friend_code_collision")
+)
+
 type PoolProvider interface {
 	Pool(ctx context.Context) (*pgxpool.Pool, error)
 }
@@ -66,13 +73,13 @@ func (r *Repository) FindOrCreate(ctx context.Context, in UpsertInput) (User, er
 		return existing, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return User{}, err
+		return User{}, ErrUserQuery
 	}
 
 	for attempt := 0; attempt < maxInsertAttempts; attempt++ {
 		code, err := generateFriendCode()
 		if err != nil {
-			return User{}, err
+			return User{}, ErrFriendCodeGen
 		}
 
 		created, err := scanUser(pool.QueryRow(
@@ -95,10 +102,10 @@ func (r *Repository) FindOrCreate(ctx context.Context, in UpsertInput) (User, er
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			continue
 		}
-		return User{}, err
+		return User{}, ErrUserInsert
 	}
 
-	return User{}, errors.New("friend_code_collision")
+	return User{}, ErrFriendCodeCollision
 }
 
 func scanUser(row pgx.Row) (User, error) {
