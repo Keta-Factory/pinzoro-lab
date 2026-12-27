@@ -6,11 +6,10 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/Keta-Factory/pinzoro-lab/backend/internal/auth"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/db"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/health"
+	"github.com/Keta-Factory/pinzoro-lab/backend/internal/httpx"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/user"
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -40,41 +39,21 @@ func main() {
 		logger.Error("user_me_failed", "reason", err.Error())
 	})
 
-	lambda.Start(func(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
-		if req.RequestContext.HTTP.Method == http.MethodGet && req.RawPath == "/health/db" {
-			res := healthHandler.HandleDBHealth(ctx)
-			return events.APIGatewayV2HTTPResponse{
-				StatusCode: res.StatusCode,
-				Headers:    res.Headers,
-				Body:       res.Body,
-			}, nil
-		}
+	mux := newRouter(healthHandler, userHandler)
+	lambda.Start(httpx.NewLambdaHandler(mux, logger))
+}
 
-		if req.RequestContext.HTTP.Method == http.MethodGet && req.RawPath == "/me" {
-			identity, err := auth.ExtractIdentity(req)
-			if err != nil {
-				return events.APIGatewayV2HTTPResponse{
-					StatusCode: http.StatusUnauthorized,
-					Headers: map[string]string{
-						"content-type": "application/json",
-					},
-					Body: `{"error":"unauthorized"}`,
-				}, nil
-			}
-			res := userHandler.HandleMe(ctx, identity)
-			return events.APIGatewayV2HTTPResponse{
-				StatusCode: res.StatusCode,
-				Headers:    res.Headers,
-				Body:       res.Body,
-			}, nil
+func newRouter(healthHandler *health.Handler, userHandler *user.Handler) *http.ServeMux {
+	mux := httpx.NewMux()
+	mux.HandleFunc("GET /health/db", func(w http.ResponseWriter, r *http.Request) {
+		res := healthHandler.HandleDBHealth(r.Context())
+		for k, v := range res.Headers {
+			w.Header().Set(k, v)
 		}
-
-		return events.APIGatewayV2HTTPResponse{
-			StatusCode: http.StatusNotFound,
-			Headers: map[string]string{
-				"content-type": "application/json",
-			},
-			Body: `{"error":"not_found"}`,
-		}, nil
+		w.WriteHeader(res.StatusCode)
+		_, _ = w.Write([]byte(res.Body))
 	})
+	mux.Handle("GET /me", httpx.RequireAuth(http.HandlerFunc(userHandler.HandleMe)))
+	mux.Handle("PATCH /me", httpx.RequireAuth(http.HandlerFunc(userHandler.HandleUpdateMe)))
+	return mux
 }
