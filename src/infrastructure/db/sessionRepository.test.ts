@@ -306,6 +306,7 @@ it("addChipsToParticipant は精算との同時競合をCAS再試行で両方保
   });
 
   await supabaseSessionRepository.addChipsToParticipant({
+    sessionId: id,
     participantId: id,
     amount: 1000,
   });
@@ -314,7 +315,11 @@ it("addChipsToParticipant は精算との同時競合をCAS再試行で両方保
   expect(row).toEqual({ added_chips: 1000, current_chips: 1000 });
 
   await expect(
-    supabaseSessionRepository.addChipsToParticipant({ participantId: id, amount: 0 }),
+    supabaseSessionRepository.addChipsToParticipant({
+      sessionId: id,
+      participantId: id,
+      amount: 0,
+    }),
   ).rejects.toThrow();
 
   request.mockImplementation(async (_input, init) => {
@@ -324,7 +329,11 @@ it("addChipsToParticipant は精算との同時競合をCAS再試行で両方保
   });
 
   await expect(
-    supabaseSessionRepository.addChipsToParticipant({ participantId: id, amount: 500 }),
+    supabaseSessionRepository.addChipsToParticipant({
+      sessionId: id,
+      participantId: id,
+      amount: 500,
+    }),
   ).rejects.toThrow("チップ残高の同時更新が競合しました。再試行してください");
 });
 

@@ -254,6 +254,40 @@ describe("createSessionApiRepository - room updates, chips, and settlement", () 
     }
   });
 
+  it("includes shortageSpectatorIds in updateSessionActiveLineup PATCH payload when defined", async () => {
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockImplementation(
+        async () => new Response(JSON.stringify(buildSessionPayload()), { status: 200 }),
+      );
+    const repo = buildRepo(mockFetch);
+    const lineup = {
+      roundNo: 2,
+      cycleNo: 1,
+      gameType: "chinchiro" as const,
+      parentId: PARTICIPANT_1_ID,
+      childIds: [PARTICIPANT_2_ID],
+      baseBet: 100,
+    };
+
+    await repo.updateSessionActiveLineup(
+      SESSION_ID,
+      { ...parseSessionSettings({}), shortageSpectatorIds: [PARTICIPANT_2_ID] },
+      lineup,
+    );
+    await repo.updateSessionActiveLineup(
+      SESSION_ID,
+      { ...parseSessionSettings({}), shortageSpectatorIds: [] },
+      null,
+    );
+
+    const bodies = mockFetch.mock.calls.map((call) => JSON.parse(String(call[1]?.body)));
+    expect(bodies).toEqual([
+      { activeRoundLineup: lineup, shortageSpectatorIds: [PARTICIPANT_2_ID] },
+      { activeRoundLineup: null, shortageSpectatorIds: [] },
+    ]);
+  });
+
   it("rejects invalid chinchiro rates asynchronously before calling PATCH", async () => {
     const mockFetch = vi.fn<typeof fetch>();
     const repo = buildRepo(mockFetch);

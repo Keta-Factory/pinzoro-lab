@@ -601,6 +601,11 @@ describe("onlineHostActionCore shortage spectate", () => {
     await harness.actions.addChips(P3, 100);
 
     expect(harness.repository.addChipsToParticipant).toHaveBeenCalledTimes(1);
+    expect(harness.repository.addChipsToParticipant).toHaveBeenCalledWith({
+      sessionId: expect.any(String),
+      participantId: P3,
+      amount: 100,
+    });
     expect(harness.broadcasted).toContainEqual({
       type: "CHIPS_ADDED",
       participantId: P3,

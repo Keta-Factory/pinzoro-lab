@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { parseRoomEvent, type RoomEvent } from "@/infrastructure/db/mappers";
-import type { RoomChannel } from "@/infrastructure/realtime/roomChannel";
+
+export interface RoomChannel {
+  broadcast(event: RoomEvent): Promise<void>;
+  unsubscribe(): void;
+}
 
 const WS_READY_STATE_OPEN = 1;
 const WS_READY_STATE_CLOSING = 2;

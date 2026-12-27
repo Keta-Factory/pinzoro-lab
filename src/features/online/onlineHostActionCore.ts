@@ -401,7 +401,11 @@ export function createOnlineHostActionCore(deps: OnlineHostActionCoreDeps) {
   const addChips = (participantId: string, amount: number) =>
     deps.runHostMutation(async () => {
       if (!deps.isHostRef.current || deps.snapshotRef.current?.session.status !== "playing") return;
-      await repository.addChipsToParticipant({ participantId, amount });
+      await repository.addChipsToParticipant({
+        sessionId: deps.sessionId,
+        participantId,
+        amount,
+      });
       await deps.channelRef.current?.broadcast({ type: "CHIPS_ADDED", participantId, amount });
       const fresh = await deps.refresh();
       const existingSpectators = fresh?.session.settings.shortageSpectatorIds;
