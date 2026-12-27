@@ -13,6 +13,11 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 )
 
+const (
+	testRoomUUID  = "11111111-1111-4111-8111-111111111111"
+	testRoomUUID2 = "22222222-2222-4222-8222-222222222222"
+)
+
 type stubStore struct {
 	putRoomID     string
 	putConnID     string
@@ -24,6 +29,7 @@ type stubStore struct {
 	connsByRoom   map[string][]string
 	putErr        error
 	delErr        error
+	listErr       error
 }
 
 func (s *stubStore) Put(_ context.Context, roomID, connectionID, userID string, expiresAt int64) error {
@@ -49,6 +55,9 @@ func (s *stubStore) FindRoomByConnectionID(_ context.Context, connectionID strin
 }
 
 func (s *stubStore) ListConnectionIDsByRoom(_ context.Context, roomID string) ([]string, error) {
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
 	return s.connsByRoom[roomID], nil
 }
 
@@ -66,15 +75,37 @@ func (v *stubVerifier) Verify(_ context.Context, rawToken string) (auth.Identity
 	return v.identity, nil
 }
 
+type stubMembershipChecker struct {
+	isMember   bool
+	err        error
+	gotRoomID  string
+	gotSubject string
+	called     bool
+}
+
+func (c *stubMembershipChecker) IsRoomMember(_ context.Context, roomID, authSubject string) (bool, error) {
+	c.called = true
+	c.gotRoomID = roomID
+	c.gotSubject = authSubject
+	if c.err != nil {
+		return false, c.err
+	}
+	return c.isMember, nil
+}
+
 type stubBroadcaster struct {
-	sent    map[string][]byte
-	goneIDs map[string]bool
-	failErr error
+	sent      map[string][]byte
+	goneIDs   map[string]bool
+	failErrBy map[string]error
+	failErr   error
 }
 
 func (b *stubBroadcaster) PostToConnection(_ context.Context, connectionID string, payload []byte) error {
 	if b.goneIDs[connectionID] {
 		return ErrConnectionGone
+	}
+	if err, ok := b.failErrBy[connectionID]; ok {
+		return err
 	}
 	if b.failErr != nil {
 		return b.failErr
@@ -82,7 +113,7 @@ func (b *stubBroadcaster) PostToConnection(_ context.Context, connectionID strin
 	if b.sent == nil {
 		b.sent = map[string][]byte{}
 	}
-	b.sent[connectionID] = payload
+	b.sent[connectionID] = append([]byte(nil), payload...)
 	return nil
 }
 
@@ -92,11 +123,12 @@ func TestHandleConnectSuccess(t *testing.T) {
 	verifier := &stubVerifier{
 		identity: auth.Identity{Provider: auth.ProviderClerk, Subject: "user_123", DisplayName: "Keita"},
 	}
-	h := NewHandler(store, nil, verifier, func() time.Time { return fixedNow }, nil)
+	checker := &stubMembershipChecker{isMember: true}
+	h := NewHandler(store, nil, verifier, checker, func() time.Time { return fixedNow }, nil)
 
 	res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
 		QueryStringParameters: map[string]string{
-			"roomId": "test-room",
+			"roomId": strings.ToUpper(testRoomUUID),
 			"token":  "valid-jwt",
 		},
 		RequestContext: events.APIGatewayWebsocketProxyRequestContext{
@@ -106,12 +138,15 @@ func TestHandleConnectSuccess(t *testing.T) {
 	})
 
 	if res.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200, got %d", res.StatusCode)
+		t.Fatalf("expected 200, got %d (body=%s)", res.StatusCode, res.Body)
 	}
 	if verifier.gotToken != "valid-jwt" {
 		t.Fatalf("expected token valid-jwt, got %q", verifier.gotToken)
 	}
-	if store.putRoomID != "test-room" || store.putConnID != "conn-1" || store.putUserID != "user_123" {
+	if !checker.called || checker.gotRoomID != testRoomUUID || checker.gotSubject != "user_123" {
+		t.Fatalf("unexpected checker args: called=%v room=%q sub=%q", checker.called, checker.gotRoomID, checker.gotSubject)
+	}
+	if store.putRoomID != testRoomUUID || store.putConnID != "conn-1" || store.putUserID != "user_123" {
 		t.Fatalf("unexpected put args: room=%q conn=%q user=%q", store.putRoomID, store.putConnID, store.putUserID)
 	}
 	wantExpires := fixedNow.Add(2 * time.Hour).Unix()
@@ -125,11 +160,11 @@ func TestHandleConnectBearerHeader(t *testing.T) {
 	verifier := &stubVerifier{
 		identity: auth.Identity{Provider: auth.ProviderClerk, Subject: "user_hdr"},
 	}
-	h := NewHandler(store, nil, verifier, nil, nil)
+	h := NewHandler(store, nil, verifier, nil, nil, nil)
 
 	res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
 		Headers:               map[string]string{"authorization": "Bearer hdr-jwt"},
-		QueryStringParameters: map[string]string{"roomId": "room-h"},
+		QueryStringParameters: map[string]string{"roomId": testRoomUUID},
 		RequestContext: events.APIGatewayWebsocketProxyRequestContext{
 			RouteKey:     "$connect",
 			ConnectionID: "conn-h",
@@ -147,10 +182,10 @@ func TestHandleConnectBearerHeader(t *testing.T) {
 func TestHandleConnectAuthErrors(t *testing.T) {
 	t.Run("missing token returns 401", func(t *testing.T) {
 		store := &stubStore{}
-		h := NewHandler(store, nil, &stubVerifier{}, nil, nil)
+		h := NewHandler(store, nil, &stubVerifier{}, nil, nil, nil)
 
 		res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
-			QueryStringParameters: map[string]string{"roomId": "test-room"},
+			QueryStringParameters: map[string]string{"roomId": testRoomUUID},
 			RequestContext: events.APIGatewayWebsocketProxyRequestContext{
 				RouteKey:     "$connect",
 				ConnectionID: "conn-1",
@@ -166,10 +201,10 @@ func TestHandleConnectAuthErrors(t *testing.T) {
 
 	t.Run("invalid token returns 401", func(t *testing.T) {
 		store := &stubStore{}
-		h := NewHandler(store, nil, &stubVerifier{err: auth.ErrInvalidToken}, nil, nil)
+		h := NewHandler(store, nil, &stubVerifier{err: auth.ErrInvalidToken}, nil, nil, nil)
 
 		res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
-			QueryStringParameters: map[string]string{"roomId": "test-room", "token": "bad"},
+			QueryStringParameters: map[string]string{"roomId": testRoomUUID, "token": "bad"},
 			RequestContext: events.APIGatewayWebsocketProxyRequestContext{
 				RouteKey:     "$connect",
 				ConnectionID: "conn-1",
@@ -185,10 +220,10 @@ func TestHandleConnectAuthErrors(t *testing.T) {
 
 	t.Run("jwks fetch failure returns 503", func(t *testing.T) {
 		store := &stubStore{}
-		h := NewHandler(store, nil, &stubVerifier{err: auth.ErrJWKSFetch}, nil, nil)
+		h := NewHandler(store, nil, &stubVerifier{err: auth.ErrJWKSFetch}, nil, nil, nil)
 
 		res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
-			QueryStringParameters: map[string]string{"roomId": "test-room", "token": "some-jwt"},
+			QueryStringParameters: map[string]string{"roomId": testRoomUUID, "token": "some-jwt"},
 			RequestContext: events.APIGatewayWebsocketProxyRequestContext{
 				RouteKey:     "$connect",
 				ConnectionID: "conn-1",
@@ -201,29 +236,113 @@ func TestHandleConnectAuthErrors(t *testing.T) {
 }
 
 func TestHandleConnectInvalidRoomID(t *testing.T) {
-	store := &stubStore{}
-	verifier := &stubVerifier{identity: auth.Identity{Subject: "user_1"}}
-	h := NewHandler(store, nil, verifier, nil, nil)
+	cases := []struct {
+		name   string
+		roomID string
+	}{
+		{name: "missing roomId", roomID: ""},
+		{name: "non-uuid roomId", roomID: "test-room"},
+		{name: "invalid hex char", roomID: "11111111-1111-4111-8111-11111111111z"},
+	}
 
-	res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
-		QueryStringParameters: map[string]string{"token": "valid-jwt"},
-		RequestContext: events.APIGatewayWebsocketProxyRequestContext{
-			RouteKey:     "$connect",
-			ConnectionID: "conn-1",
-		},
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &stubStore{}
+			verifier := &stubVerifier{identity: auth.Identity{Subject: "user_1"}}
+			checker := &stubMembershipChecker{isMember: true}
+			h := NewHandler(store, nil, verifier, checker, nil, nil)
+
+			params := map[string]string{"token": "valid-jwt"}
+			if tc.roomID != "" {
+				params["roomId"] = tc.roomID
+			}
+			res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
+				QueryStringParameters: params,
+				RequestContext: events.APIGatewayWebsocketProxyRequestContext{
+					RouteKey:     "$connect",
+					ConnectionID: "conn-1",
+				},
+			})
+
+			if res.StatusCode != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d", res.StatusCode)
+			}
+			if res.Body != `{"error":"invalid_room_id"}` {
+				t.Fatalf("unexpected body: %s", res.Body)
+			}
+			if checker.called {
+				t.Fatal("checker should not be called for invalid roomId")
+			}
+			if store.putConnID != "" {
+				t.Fatal("store.Put should not be called when roomId is invalid")
+			}
+		})
+	}
+}
+
+func TestHandleConnectMembershipAuthorization(t *testing.T) {
+	t.Run("non-member returns 403 forbidden", func(t *testing.T) {
+		store := &stubStore{}
+		verifier := &stubVerifier{identity: auth.Identity{Subject: "user_outsider"}}
+		checker := &stubMembershipChecker{isMember: false}
+		h := NewHandler(store, nil, verifier, checker, nil, nil)
+
+		res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
+			QueryStringParameters: map[string]string{"roomId": testRoomUUID, "token": "valid-jwt"},
+			RequestContext: events.APIGatewayWebsocketProxyRequestContext{
+				RouteKey:     "$connect",
+				ConnectionID: "conn-1",
+			},
+		})
+
+		if res.StatusCode != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d", res.StatusCode)
+		}
+		if res.Body != `{"error":"forbidden"}` {
+			t.Fatalf("unexpected body: %s", res.Body)
+		}
+		if store.putConnID != "" {
+			t.Fatal("store.Put should not be called for non-member")
+		}
 	})
 
-	if res.StatusCode != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d", res.StatusCode)
-	}
-	if store.putConnID != "" {
-		t.Fatal("store.Put should not be called when roomId is missing")
-	}
+	t.Run("membership checker DB error returns 500 without leaking details", func(t *testing.T) {
+		store := &stubStore{}
+		verifier := &stubVerifier{identity: auth.Identity{Subject: "user_1"}}
+		checker := &stubMembershipChecker{err: ErrMembershipQuery}
+		var loggedRoute string
+		var loggedErr error
+		h := NewHandler(store, nil, verifier, checker, nil, func(route string, err error) {
+			loggedRoute = route
+			loggedErr = err
+		})
+
+		res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
+			QueryStringParameters: map[string]string{"roomId": testRoomUUID, "token": "valid-jwt"},
+			RequestContext: events.APIGatewayWebsocketProxyRequestContext{
+				RouteKey:     "$connect",
+				ConnectionID: "conn-1",
+			},
+		})
+
+		if res.StatusCode != http.StatusInternalServerError {
+			t.Fatalf("expected 500, got %d", res.StatusCode)
+		}
+		if res.Body != `{"error":"internal_error"}` {
+			t.Fatalf("unexpected body: %s", res.Body)
+		}
+		if store.putConnID != "" {
+			t.Fatal("store.Put should not be called on membership DB error")
+		}
+		if loggedRoute != "$connect" || !errors.Is(loggedErr, ErrMembershipQuery) {
+			t.Fatalf("unexpected logged error: route=%q err=%v", loggedRoute, loggedErr)
+		}
+	})
 }
 
 func TestHandleDisconnectSuccess(t *testing.T) {
 	store := &stubStore{}
-	h := NewHandler(store, nil, &stubVerifier{}, nil, nil)
+	h := NewHandler(store, nil, &stubVerifier{}, nil, nil, nil)
 
 	res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
 		RequestContext: events.APIGatewayWebsocketProxyRequestContext{
@@ -243,17 +362,17 @@ func TestHandleDisconnectSuccess(t *testing.T) {
 func TestHandleSendBroadcastAndCleanupGone(t *testing.T) {
 	store := &stubStore{
 		roomByConn: map[string]string{
-			"conn-a": "room-1",
+			"conn-a": testRoomUUID,
 		},
 		connsByRoom: map[string][]string{
-			"room-1": {"conn-a", "conn-b", "conn-stale"},
-			"room-2": {"conn-other"},
+			testRoomUUID:  {"conn-a", "conn-b", "conn-stale"},
+			testRoomUUID2: {"conn-other"},
 		},
 	}
 	bc := &stubBroadcaster{
 		goneIDs: map[string]bool{"conn-stale": true},
 	}
-	h := NewHandler(store, func(_, _ string) Broadcaster { return bc }, &stubVerifier{}, nil, nil)
+	h := NewHandler(store, func(_, _ string) Broadcaster { return bc }, &stubVerifier{}, nil, nil, nil)
 
 	res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
 		Body: `{"action":"send","message":"ピンゾロ！"}`,
@@ -278,18 +397,180 @@ func TestHandleSendBroadcastAndCleanupGone(t *testing.T) {
 	if err := json.Unmarshal(bc.sent["conn-b"], &got); err != nil {
 		t.Fatalf("invalid json payload: %v", err)
 	}
-	if got.RoomID != "room-1" || got.From != "conn-a" || got.Message != "ピンゾロ！" {
+	if got.RoomID != testRoomUUID || got.From != "conn-a" || got.Message != "ピンゾロ！" {
 		t.Fatalf("unexpected payload: %+v", got)
 	}
-	if len(store.deletedPairs) != 1 || store.deletedPairs[0] != [2]string{"room-1", "conn-stale"} {
+	if len(store.deletedPairs) != 1 || store.deletedPairs[0] != [2]string{testRoomUUID, "conn-stale"} {
 		t.Fatalf("expected stale connection cleanup, got %+v", store.deletedPairs)
+	}
+}
+
+func TestHandleSendRoomEventBroadcastAndCleanupGone(t *testing.T) {
+	store := &stubStore{
+		roomByConn: map[string]string{
+			"conn-a": testRoomUUID,
+		},
+		connsByRoom: map[string][]string{
+			testRoomUUID:  {"conn-a", "conn-b", "conn-stale"},
+			testRoomUUID2: {"conn-other"},
+		},
+	}
+	bc := &stubBroadcaster{
+		goneIDs: map[string]bool{"conn-stale": true},
+	}
+	h := NewHandler(store, func(_, _ string) Broadcaster { return bc }, &stubVerifier{}, nil, nil, nil)
+
+	res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
+		Body: `{"action":"send","event":{"type":"SPIN_STARTED","actorParticipantId":"33333333-3333-4333-8333-333333333333"}}`,
+		RequestContext: events.APIGatewayWebsocketProxyRequestContext{
+			RouteKey:     "send",
+			ConnectionID: "conn-a",
+			DomainName:   "example.execute-api.ap-northeast-1.amazonaws.com",
+			Stage:        "dev",
+		},
+	})
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d (body=%s)", res.StatusCode, res.Body)
+	}
+	if len(bc.sent) != 2 {
+		t.Fatalf("expected 2 recipients, got %d", len(bc.sent))
+	}
+	if _, ok := bc.sent["conn-other"]; ok {
+		t.Fatal("event leaked to another room")
+	}
+
+	var got struct {
+		Type   string `json:"type"`
+		RoomID string `json:"roomId"`
+		From   string `json:"from"`
+		Event  struct {
+			Type               string `json:"type"`
+			ActorParticipantID string `json:"actorParticipantId"`
+		} `json:"event"`
+	}
+	if err := json.Unmarshal(bc.sent["conn-b"], &got); err != nil {
+		t.Fatalf("invalid json payload: %v", err)
+	}
+	if got.Type != "room_event" || got.RoomID != testRoomUUID || got.From != "conn-a" {
+		t.Fatalf("unexpected envelope: %+v", got)
+	}
+	if got.Event.Type != "SPIN_STARTED" || got.Event.ActorParticipantID != "33333333-3333-4333-8333-333333333333" {
+		t.Fatalf("unexpected event body: %+v", got.Event)
+	}
+	if len(store.deletedPairs) != 1 || store.deletedPairs[0] != [2]string{testRoomUUID, "conn-stale"} {
+		t.Fatalf("expected stale connection cleanup, got %+v", store.deletedPairs)
+	}
+}
+
+func TestHandleSendRoomEventValidation(t *testing.T) {
+	store := &stubStore{
+		roomByConn:  map[string]string{"conn-a": testRoomUUID},
+		connsByRoom: map[string][]string{testRoomUUID: {"conn-a"}},
+	}
+
+	const eventPrefix = `{"type":"SPIN_STARTED","pad":"`
+	const eventSuffix = `"}`
+	exactPad := strings.Repeat("a", maxEventBytes-len(eventPrefix)-len(eventSuffix))
+	overPad := strings.Repeat("a", maxEventBytes-len(eventPrefix)-len(eventSuffix)+1)
+
+	cases := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantError  string
+		wantSent   int
+	}{
+		{
+			name:       "exact 16KB event succeeds",
+			body:       `{"action":"send","event":` + eventPrefix + exactPad + eventSuffix + `}`,
+			wantStatus: http.StatusOK,
+			wantSent:   1,
+		},
+		{
+			name:       "whitespace formatted event compacts and succeeds",
+			body:       "{\"action\":\"send\",\"event\":{ \"type\" : \"GAME_CHANGED\" , \"gameType\" : \"blackjack\" }}",
+			wantStatus: http.StatusOK,
+			wantSent:   1,
+		},
+		{
+			name:       "over 16KB event returns 400",
+			body:       `{"action":"send","event":` + eventPrefix + overPad + eventSuffix + `}`,
+			wantStatus: http.StatusBadRequest,
+			wantError:  "event_too_large",
+		},
+		{
+			name:       "missing type returns 400",
+			body:       `{"action":"send","event":{"actorParticipantId":"33333333-3333-4333-8333-333333333333"}}`,
+			wantStatus: http.StatusBadRequest,
+			wantError:  "invalid_event",
+		},
+		{
+			name:       "blank type returns 400",
+			body:       `{"action":"send","event":{"type":"   "}}`,
+			wantStatus: http.StatusBadRequest,
+			wantError:  "invalid_event",
+		},
+		{
+			name:       "null type returns 400",
+			body:       `{"action":"send","event":{"type":null}}`,
+			wantStatus: http.StatusBadRequest,
+			wantError:  "invalid_event",
+		},
+		{
+			name:       "non-string type returns 400",
+			body:       `{"action":"send","event":{"type":123}}`,
+			wantStatus: http.StatusBadRequest,
+			wantError:  "invalid_event",
+		},
+		{
+			name:       "array event returns 400",
+			body:       `{"action":"send","event":[{"type":"SPIN_STARTED"}]}`,
+			wantStatus: http.StatusBadRequest,
+			wantError:  "invalid_event",
+		},
+		{
+			name:       "null event returns 400",
+			body:       `{"action":"send","event":null}`,
+			wantStatus: http.StatusBadRequest,
+			wantError:  "invalid_event",
+		},
+		{
+			name:       "both message and event returns 400",
+			body:       `{"action":"send","message":"hi","event":{"type":"SPIN_STARTED"}}`,
+			wantStatus: http.StatusBadRequest,
+			wantError:  "invalid_event",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bc := &stubBroadcaster{}
+			h := NewHandler(store, func(_, _ string) Broadcaster { return bc }, &stubVerifier{}, nil, nil, nil)
+			res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
+				Body: tc.body,
+				RequestContext: events.APIGatewayWebsocketProxyRequestContext{
+					RouteKey:     "send",
+					ConnectionID: "conn-a",
+				},
+			})
+			if res.StatusCode != tc.wantStatus {
+				t.Fatalf("status=%d want=%d body=%s", res.StatusCode, tc.wantStatus, res.Body)
+			}
+			if tc.wantError != "" && res.Body != `{"error":"`+tc.wantError+`"}` {
+				t.Fatalf("body=%s want error %q", res.Body, tc.wantError)
+			}
+			if len(bc.sent) != tc.wantSent {
+				t.Fatalf("sent=%d want=%d", len(bc.sent), tc.wantSent)
+			}
+		})
 	}
 }
 
 func TestHandleSendValidationErrors(t *testing.T) {
 	store := &stubStore{roomByConn: map[string]string{}}
 	bc := &stubBroadcaster{}
-	h := NewHandler(store, func(_, _ string) Broadcaster { return bc }, &stubVerifier{}, nil, nil)
+	h := NewHandler(store, func(_, _ string) Broadcaster { return bc }, &stubVerifier{}, nil, nil, nil)
 
 	emptyRes := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
 		Body: `{"action":"send","message":"   "}`,
@@ -318,12 +599,12 @@ func TestHandleStoreErrorHidesDetails(t *testing.T) {
 	store := &stubStore{putErr: errors.New("sensitive-internal-detail")}
 	verifier := &stubVerifier{identity: auth.Identity{Subject: "user_1"}}
 	var loggedRoute string
-	h := NewHandler(store, nil, verifier, nil, func(route string, _ error) {
+	h := NewHandler(store, nil, verifier, nil, nil, func(route string, _ error) {
 		loggedRoute = route
 	})
 
 	res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
-		QueryStringParameters: map[string]string{"roomId": "test-room", "token": "valid-jwt"},
+		QueryStringParameters: map[string]string{"roomId": testRoomUUID, "token": "valid-jwt"},
 		RequestContext: events.APIGatewayWebsocketProxyRequestContext{
 			RouteKey:     "$connect",
 			ConnectionID: "conn-1",
@@ -342,7 +623,7 @@ func TestHandleStoreErrorHidesDetails(t *testing.T) {
 }
 
 func TestHandleUnknownRoute(t *testing.T) {
-	h := NewHandler(&stubStore{}, nil, &stubVerifier{}, nil, nil)
+	h := NewHandler(&stubStore{}, nil, &stubVerifier{}, nil, nil, nil)
 
 	res := h.Handle(context.Background(), events.APIGatewayWebsocketProxyRequest{
 		RequestContext: events.APIGatewayWebsocketProxyRequestContext{

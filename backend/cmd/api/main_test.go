@@ -14,6 +14,7 @@ import (
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/session"
 	"github.com/Keta-Factory/pinzoro-lab/backend/internal/user"
 	"github.com/aws/aws-lambda-go/events"
+	"github.com/aws/aws-sdk-go-v2/aws"
 )
 
 type stubPinger struct{}
@@ -467,4 +468,58 @@ func TestNewRouterRoutes(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestNewRoomNotifier(t *testing.T) {
+	cfg := aws.Config{Region: "ap-northeast-1"}
+
+	cases := []struct {
+		name    string
+		env     map[string]string
+		wantNil bool
+	}{
+		{
+			name:    "both unset returns nil",
+			env:     map[string]string{},
+			wantNil: true,
+		},
+		{
+			name:    "only endpoint set returns nil",
+			env:     map[string]string{"WS_MANAGEMENT_ENDPOINT": "https://example.execute-api.ap-northeast-1.amazonaws.com/dev"},
+			wantNil: true,
+		},
+		{
+			name:    "only table set returns nil",
+			env:     map[string]string{"WS_CONNECTIONS_TABLE": "pinzoro-lab-dev-ws-connections"},
+			wantNil: true,
+		},
+		{
+			name: "whitespace only returns nil",
+			env: map[string]string{
+				"WS_MANAGEMENT_ENDPOINT": "   ",
+				"WS_CONNECTIONS_TABLE":   "pinzoro-lab-dev-ws-connections",
+			},
+			wantNil: true,
+		},
+		{
+			name: "both set returns notifier",
+			env: map[string]string{
+				"WS_MANAGEMENT_ENDPOINT": "https://example.execute-api.ap-northeast-1.amazonaws.com/dev",
+				"WS_CONNECTIONS_TABLE":   "pinzoro-lab-dev-ws-connections",
+			},
+			wantNil: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := newRoomNotifier(cfg, func(k string) string { return tc.env[k] }, nil)
+			if tc.wantNil && got != nil {
+				t.Fatalf("expected nil notifier, got %T", got)
+			}
+			if !tc.wantNil && got == nil {
+				t.Fatal("expected non-nil notifier")
+			}
+		})
+	}
 }
