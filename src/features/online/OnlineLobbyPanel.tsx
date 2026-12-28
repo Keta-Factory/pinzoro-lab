@@ -23,6 +23,18 @@ import { supabaseSessionRepository } from "@/infrastructure/db/sessionRepository
 const INITIAL_CHIP_OPTIONS = [1000, 2000, 5000] as const;
 const BASE_BET_OPTIONS = [50, 100, 200] as const;
 
+function formatRateSummary(chinchiroRates: ChinchiroHandRateSetting): string {
+  if (chinchiroRates.mode === "default") {
+    return "役確率：既定（216通り等確率・ビタ押し無効）";
+  }
+  const effectiveRates = getEffectiveHandRatePercents(chinchiroRates);
+  return `嵐 ${formatRatePercent(effectiveRates.arashi)}% / ピン ${formatRatePercent(effectiveRates.pinzoro)}% / ヒフミ ${formatRatePercent(effectiveRates.hifumi)}% / シゴロ ${formatRatePercent(effectiveRates.shigoro)}%（ビタ押し無効）`;
+}
+
+function toErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback;
+}
+
 interface OnlineLobbyPanelProps {
   readonly onBack: () => void;
   readonly onOpenProfile: () => void;
@@ -42,23 +54,23 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
     DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
   );
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [customInviteCode, setCustomInviteCode] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
 
   const settingsWarningLevel = getMaxHandRateWarningLevel(chinchiroRates);
-  const effectiveRates = getEffectiveHandRatePercents(chinchiroRates);
-  const rateSummaryText =
-    chinchiroRates.mode === "default"
-      ? "役確率：既定（216通り等確率・ビタ押し無効）"
-      : `嵐 ${formatRatePercent(effectiveRates.arashi)}% / ピン ${formatRatePercent(effectiveRates.pinzoro)}% / ヒフミ ${formatRatePercent(effectiveRates.hifumi)}% / シゴロ ${formatRatePercent(effectiveRates.shigoro)}%（ビタ押し無効）`;
+  const rateSummaryText = formatRateSummary(chinchiroRates);
+  const joinDisabled = busy || inviteCode.trim().length < 3;
 
   const handleCreateRoom = async () => {
     if (!user || busy) return;
     setBusy(true);
-    setError(null);
+    setCreateError(null);
     try {
+      const normalizedCustomCode = customInviteCode.trim().toUpperCase();
       const session = await supabaseSessionRepository.createOnlineRoom({
         hostUser: user,
         gameType,
@@ -66,10 +78,11 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
         baseBet,
         presentationFrequency,
         chinchiroRates: gameType === "chinchiro" ? chinchiroRates : undefined,
+        inviteCode: normalizedCustomCode || undefined,
       });
       onEnterRoom(session.id);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "ルーム作成に失敗しました");
+      setCreateError(toErrorMessage(err, "ルーム作成に失敗しました"));
     } finally {
       setBusy(false);
     }
@@ -79,12 +92,12 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
     const codeToJoin = codeOverride ?? inviteCode;
     if (!user || busy) return;
     setBusy(true);
-    setError(null);
+    setJoinError(null);
     try {
       const sessionId = await supabaseSessionRepository.joinRoomByInviteCode(codeToJoin);
       onEnterRoom(sessionId);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "ルーム参加に失敗しました");
+      setJoinError(toErrorMessage(err, "ルーム参加に失敗しました"));
     } finally {
       setBusy(false);
     }
@@ -183,6 +196,21 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
               </>
             )}
 
+            <Text style={styles.label}>合言葉（任意・3〜12文字の半角英数字）</Text>
+            <TextInput
+              value={customInviteCode}
+              onChangeText={(text) => setCustomInviteCode(text.toUpperCase())}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={12}
+              placeholder="合言葉（任意・例: 1111 / 空欄なら自動）"
+              placeholderTextColor="#6B7280"
+              style={[
+                styles.codeInput,
+                customInviteCode.length === 0 && styles.codeInputPlaceholder,
+              ]}
+            />
+
             <Pressable
               disabled={busy}
               onPress={handleCreateRoom}
@@ -190,6 +218,8 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
             >
               <Text style={styles.primaryText}>{busy ? "作成中..." : "ルームを作る"}</Text>
             </Pressable>
+
+            {createError && <Text style={styles.errorText}>{createError}</Text>}
           </View>
 
           <View style={styles.card}>
@@ -198,18 +228,16 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
               value={inviteCode}
               onChangeText={(text) => setInviteCode(text.toUpperCase())}
               autoCapitalize="characters"
-              maxLength={8}
-              placeholder="6桁コード（例: AB12CD）"
+              autoCorrect={false}
+              maxLength={12}
+              placeholder="合言葉・招待コード（例: 1111）"
               placeholderTextColor="#6B7280"
-              style={styles.codeInput}
+              style={[styles.codeInput, inviteCode.length === 0 && styles.codeInputPlaceholder]}
             />
             <Pressable
-              disabled={busy || inviteCode.trim().length < 4}
+              disabled={joinDisabled}
               onPress={() => void handleJoinRoom()}
-              style={[
-                styles.secondaryButton,
-                (busy || inviteCode.trim().length < 4) && styles.disabled,
-              ]}
+              style={[styles.secondaryButton, joinDisabled && styles.disabled]}
             >
               <Text style={styles.secondaryText}>コードで参加</Text>
             </Pressable>
@@ -220,11 +248,11 @@ export function OnlineLobbyPanel({ onBack, onOpenProfile, onEnterRoom }: OnlineL
             >
               <Text style={styles.qrButtonText}>QRコードを読み取って参加</Text>
             </Pressable>
+
+            {joinError && <Text style={styles.errorText}>{joinError}</Text>}
           </View>
         </>
       )}
-
-      {error && <Text style={styles.errorText}>{error}</Text>}
 
       <QrJoinScannerModal
         visible={scannerOpen}
@@ -351,12 +379,18 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: "#2E2E42",
+    minHeight: 48,
     paddingVertical: 12,
     paddingHorizontal: 14,
     fontSize: 18,
     fontWeight: "800",
     letterSpacing: 3,
     textAlign: "center",
+  },
+  codeInputPlaceholder: {
+    fontSize: 13,
+    fontWeight: "600",
+    letterSpacing: 0,
   },
   primaryButton: {
     backgroundColor: "#D4AF37",

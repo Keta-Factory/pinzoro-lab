@@ -108,6 +108,7 @@ export interface CreateOnlineRoomInput {
   readonly baseBet: number;
   readonly presentationFrequency?: PresentationFrequency;
   readonly chinchiroRates?: ChinchiroHandRateSetting;
+  readonly inviteCode?: string;
 }
 
 export type CreateOnlineRoomApiInput = Omit<CreateOnlineRoomInput, "hostUser"> & {
@@ -206,6 +207,7 @@ function buildCreateRoomPayload(input: CreateOnlineRoomApiInput): Record<string,
     input.chinchiroRates !== undefined
       ? parseChinchiroHandRateSetting(input.chinchiroRates)
       : undefined;
+  const normalizedInviteCode = input.inviteCode?.trim().toUpperCase();
 
   return {
     initialChips: input.initialChips,
@@ -215,6 +217,7 @@ function buildCreateRoomPayload(input: CreateOnlineRoomApiInput): Record<string,
       ? { presentationFrequency: input.presentationFrequency }
       : {}),
     ...(validatedRates !== undefined ? { chinchiroRates: validatedRates } : {}),
+    ...(normalizedInviteCode ? { inviteCode: normalizedInviteCode } : {}),
   };
 }
 

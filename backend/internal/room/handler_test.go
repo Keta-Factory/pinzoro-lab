@@ -158,6 +158,8 @@ func TestHandlerCreate(t *testing.T) {
 			`{"initialChips":1000,"baseBet":100,"presentationFrequency":null}`,
 			`{"initialChips":1000,"baseBet":100,"chinchiroRates":null}`,
 			`{"initialChips":1000,"baseBet":100,"chinchiroRates":{"mode":"custom","rates":{"arashi":10}}}`,
+			`{"initialChips":1000,"baseBet":100,"inviteCode":null}`,
+			`{"initialChips":1000,"baseBet":100,"inviteCode":1111}`,
 		}
 		for _, body := range bodies {
 			svc := &fakeRoomService{}
@@ -170,6 +172,46 @@ func TestHandlerCreate(t *testing.T) {
 			if svc.createCalls != 0 {
 				t.Fatalf("body=%s: service should not be called", body)
 			}
+		}
+	})
+
+	t.Run("passes custom inviteCode and maps 400 invalid custom code and 409 invite_code_in_use", func(t *testing.T) {
+		code := "NOMI"
+		svc := &fakeRoomService{
+			createSession: Session{
+				ID:         testSessionID,
+				Mode:       ModeOnline,
+				Status:     StatusWaiting,
+				InviteCode: &code,
+				HostUserID: testHostID,
+				Settings:   json.RawMessage(`{}`),
+			},
+		}
+		h := NewHandler(svc, nil)
+		rec := httptest.NewRecorder()
+		h.HandleCreate(rec, newTestRequest(http.MethodPost, "/rooms", `{"initialChips":1000,"baseBet":100,"inviteCode":"  nomi "}`, id))
+		if rec.Code != http.StatusCreated || svc.gotCreateIn.InviteCode != "  nomi " {
+			t.Fatalf("status=%d inviteCode=%q body=%s", rec.Code, svc.gotCreateIn.InviteCode, rec.Body.String())
+		}
+
+		hInvalid := NewHandler(&fakeRoomService{createErr: ErrInvalidCustomInviteCode}, nil)
+		recInvalid := httptest.NewRecorder()
+		hInvalid.HandleCreate(recInvalid, newTestRequest(http.MethodPost, "/rooms", `{"initialChips":1000,"baseBet":100,"inviteCode":"12"}`, id))
+		errInvalid := decodeErr(t, recInvalid.Body.Bytes())
+		if recInvalid.Code != http.StatusBadRequest ||
+			errInvalid.Error != httpx.CodeValidationError ||
+			errInvalid.Message != "合言葉は3〜12文字の半角英数字で入力してください" {
+			t.Fatalf("invalid: status=%d body=%+v", recInvalid.Code, errInvalid)
+		}
+
+		hConflict := NewHandler(&fakeRoomService{createErr: ErrInviteCodeInUse}, nil)
+		recConflict := httptest.NewRecorder()
+		hConflict.HandleCreate(recConflict, newTestRequest(http.MethodPost, "/rooms", `{"initialChips":1000,"baseBet":100,"inviteCode":"1111"}`, id))
+		errConflict := decodeErr(t, recConflict.Body.Bytes())
+		if recConflict.Code != http.StatusConflict ||
+			errConflict.Error != CodeInviteCodeInUse ||
+			errConflict.Message != "その合言葉は現在使用中です。別の合言葉を入力してください" {
+			t.Fatalf("conflict: status=%d body=%+v", recConflict.Code, errConflict)
 		}
 	})
 

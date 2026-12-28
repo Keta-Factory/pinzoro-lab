@@ -13,6 +13,7 @@ import (
 const (
 	CodeSessionNotFound     = "session_not_found"
 	CodeSessionFinished     = "session_finished"
+	CodeInviteCodeInUse     = "invite_code_in_use"
 	CodeParticipantNotFound = "participant_not_found"
 	CodeInvalidChipDeltas   = "invalid_chip_deltas"
 	CodeInvalidParticipant  = "invalid_participant"
@@ -61,6 +62,7 @@ type createRoomRequest struct {
 	BaseBet               *int            `json:"baseBet"`
 	PresentationFrequency json.RawMessage `json:"presentationFrequency"`
 	ChinchiroRates        json.RawMessage `json:"chinchiroRates"`
+	InviteCode            json.RawMessage `json:"inviteCode"`
 }
 
 type joinRoomRequest struct {
@@ -296,6 +298,14 @@ func toCreateRoomInput(req createRoomRequest) (CreateRoomInput, error) {
 		out.ChinchiroRates = &rates
 	}
 
+	if len(req.InviteCode) > 0 {
+		code, err := decodeNonNullString(req.InviteCode)
+		if err != nil {
+			return CreateRoomInput{}, ErrInvalidCustomInviteCode
+		}
+		out.InviteCode = code
+	}
+
 	return out, nil
 }
 
@@ -475,6 +485,8 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, err error) {
 		httpx.WriteValidationError(w, "参加者IDの形式が不正です")
 	case errors.Is(err, ErrInvalidInviteCode):
 		httpx.WriteValidationError(w, "招待コードを入力してください")
+	case errors.Is(err, ErrInvalidCustomInviteCode):
+		httpx.WriteValidationError(w, "合言葉は3〜12文字の半角英数字で入力してください")
 	case errors.Is(err, ErrInvalidChips):
 		httpx.WriteValidationError(w, "初期チップと基本ベットは1以上の整数で指定してください")
 	case errors.Is(err, ErrInvalidChipAmount):
@@ -503,6 +515,8 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, err error) {
 		httpx.WriteForbidden(w, "")
 	case errors.Is(err, ErrSessionFinished):
 		httpx.WriteError(w, http.StatusConflict, CodeSessionFinished, "終了済みのルームでは操作できません")
+	case errors.Is(err, ErrInviteCodeInUse):
+		httpx.WriteError(w, http.StatusConflict, CodeInviteCodeInUse, "その合言葉は現在使用中です。別の合言葉を入力してください")
 	case errors.Is(err, ErrSessionNotFound):
 		httpx.WriteError(w, http.StatusNotFound, CodeSessionNotFound, "ルームが見つかりませんでした")
 	case errors.Is(err, ErrParticipantNotFound):

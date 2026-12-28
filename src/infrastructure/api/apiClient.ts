@@ -12,6 +12,7 @@ const KNOWN_ERROR_MESSAGES = new Map<string, string>([
   ["friend_code_not_found", "該当するフレンドコードが見つかりませんでした"],
   ["session_not_found", "ルームが見つかりませんでした"],
   ["session_finished", "終了済みのルームでは操作できません"],
+  ["invite_code_in_use", "その合言葉は現在使用中です。別の合言葉を入力してください"],
   ["participant_not_found", "参加者が見つかりません"],
   ["invalid_chip_deltas", "チップ増減の合計は0である必要があります"],
   ["invalid_participant", "ルームに所属しない参加者が含まれています"],

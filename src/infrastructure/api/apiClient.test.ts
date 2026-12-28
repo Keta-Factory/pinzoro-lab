@@ -217,6 +217,12 @@ describe("createApiClient", () => {
         expectedCode: "session_finished",
       },
       {
+        status: 409,
+        body: JSON.stringify({ error: "invite_code_in_use", message: "" }),
+        expectedMessage: "その合言葉は現在使用中です。別の合言葉を入力してください",
+        expectedCode: "invite_code_in_use",
+      },
+      {
         status: 500,
         body: JSON.stringify({ message: "Internal Server Error" }),
         expectedMessage: "サーバーエラーが発生しました (500)",

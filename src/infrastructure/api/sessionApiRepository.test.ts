@@ -117,6 +117,87 @@ describe("createSessionApiRepository - room lifecycle", () => {
     expect(created.settings.chinchiroRates).toEqual(customRates);
   });
 
+  it("sends normalized custom inviteCode in POST /rooms, omits blank inviteCode, and handles 409 invite_code_in_use", async () => {
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(buildSessionPayload({ inviteCode: "NOMI" })), { status: 201 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(buildSessionPayload({ inviteCode: "ABC234" })), {
+          status: 201,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: "invite_code_in_use",
+            message: "その合言葉は現在使用中です。別の合言葉を入力してください",
+          }),
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: "validation_error",
+            message: "合言葉は3〜12文字の半角英数字で入力してください",
+          }),
+          { status: 400 },
+        ),
+      );
+
+    const repo = buildRepo(mockFetch);
+
+    const withCustom = await repo.createOnlineRoom({
+      initialChips: 1000,
+      baseBet: 100,
+      inviteCode: "  nomi ",
+    });
+    expect(withCustom.inviteCode).toBe("NOMI");
+    expect(JSON.parse(String(mockFetch.mock.calls[0]?.[1]?.body))).toEqual({
+      initialChips: 1000,
+      baseBet: 100,
+      inviteCode: "NOMI",
+    });
+
+    await repo.createOnlineRoom({
+      initialChips: 1000,
+      baseBet: 100,
+      inviteCode: "   ",
+    });
+    expect(JSON.parse(String(mockFetch.mock.calls[1]?.[1]?.body))).toEqual({
+      initialChips: 1000,
+      baseBet: 100,
+    });
+
+    await expect(
+      repo.createOnlineRoom({
+        initialChips: 1000,
+        baseBet: 100,
+        inviteCode: "1111",
+      }),
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status: 409,
+      code: "invite_code_in_use",
+      message: "その合言葉は現在使用中です。別の合言葉を入力してください",
+    });
+
+    await expect(
+      repo.createOnlineRoom({
+        initialChips: 1000,
+        baseBet: 100,
+        inviteCode: "12",
+      }),
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status: 400,
+      code: "validation_error",
+      message: "合言葉は3〜12文字の半角英数字で入力してください",
+    });
+  });
+
   it("joins a room via POST /rooms/join and rejects empty invite code locally", async () => {
     const mockFetch = vi
       .fn<typeof fetch>()

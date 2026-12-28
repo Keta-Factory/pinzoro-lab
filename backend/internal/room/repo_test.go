@@ -107,6 +107,7 @@ func TestRepoCreateOnlineRoomRetry(t *testing.T) {
 		sess, err := repo.CreateOnlineRoom(
 			context.Background(),
 			UserInfo{ID: testHostID, DisplayName: "Keita"},
+			"",
 			1000,
 			json.RawMessage(`{"gameType":"chinchiro"}`),
 		)
@@ -136,12 +137,77 @@ func TestRepoCreateOnlineRoomRetry(t *testing.T) {
 		repo := NewRepository(db)
 		repo.generateCode = func() (string, error) { return "DUP999", nil }
 
-		_, err := repo.CreateOnlineRoom(context.Background(), UserInfo{ID: testHostID, DisplayName: "Keita"}, 1000, json.RawMessage(`{}`))
+		_, err := repo.CreateOnlineRoom(context.Background(), UserInfo{ID: testHostID, DisplayName: "Keita"}, "", 1000, json.RawMessage(`{}`))
 		if !errors.Is(err, ErrInviteCodeCollision) {
 			t.Fatalf("err = %v, want ErrInviteCodeCollision", err)
 		}
 		if db.txCalls != maxInviteCodeRetries+1 {
 			t.Fatalf("txCalls = %d, want %d", db.txCalls, maxInviteCodeRetries+1)
+		}
+	})
+
+	t.Run("creates room with custom inviteCode without generating random code", func(t *testing.T) {
+		var gotArgCode string
+		db := &fakeTxDB{
+			txFactory: func() pgx.Tx {
+				return &fakeTx{
+					queryRowFn: func(_ string, args ...any) pgx.Row {
+						gotArgCode = args[0].(string)
+						return fakeRow{scan: func(dest ...any) error {
+							code := args[0].(string)
+							*(dest[0].(*string)) = testSessionID
+							*(dest[1].(*string)) = ModeOnline
+							*(dest[2].(*string)) = StatusWaiting
+							*(dest[3].(**string)) = &code
+							*(dest[4].(*string)) = testHostID
+							*(dest[5].(*[]byte)) = []byte(`{}`)
+							*(dest[6].(*time.Time)) = time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+							*(dest[7].(**time.Time)) = nil
+							return nil
+						}}
+					},
+				}
+			},
+		}
+		repo := NewRepository(db)
+		repo.generateCode = func() (string, error) {
+			t.Fatal("generateCode should not be called when custom invite code is set")
+			return "", nil
+		}
+
+		sess, err := repo.CreateOnlineRoom(context.Background(), UserInfo{ID: testHostID, DisplayName: "Keita"}, "NOMI", 1000, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if db.txCalls != 1 || gotArgCode != "NOMI" || sess.InviteCode == nil || *sess.InviteCode != "NOMI" {
+			t.Fatalf("txCalls=%d gotArgCode=%q inviteCode=%v", db.txCalls, gotArgCode, sess.InviteCode)
+		}
+	})
+
+	t.Run("returns ErrInviteCodeInUse without retry on 23505 for custom inviteCode", func(t *testing.T) {
+		db := &fakeTxDB{
+			txFactory: func() pgx.Tx {
+				return &fakeTx{
+					queryRowFn: func(_ string, _ ...any) pgx.Row {
+						return fakeRow{scan: func(...any) error {
+							return &pgconn.PgError{Code: "23505"}
+						}}
+					},
+				}
+			},
+		}
+		repo := NewRepository(db)
+		repo.generateCode = func() (string, error) {
+			t.Fatal("generateCode should not be called when custom invite code is set")
+			return "", nil
+		}
+
+		_, err := repo.CreateOnlineRoom(context.Background(), UserInfo{ID: testHostID, DisplayName: "Keita"}, "1111", 1000, json.RawMessage(`{}`))
+		if !errors.Is(err, ErrInviteCodeInUse) {
+			t.Fatalf("err = %v, want ErrInviteCodeInUse", err)
+		}
+		if db.txCalls != 1 {
+			t.Fatalf("txCalls = %d, want 1", db.txCalls)
 		}
 	})
 
@@ -169,7 +235,7 @@ func TestRepoCreateOnlineRoomRetry(t *testing.T) {
 				}
 			},
 		}
-		_, err := NewRepository(db).CreateOnlineRoom(context.Background(), UserInfo{ID: testHostID, DisplayName: "Keita"}, 1000, json.RawMessage(`{}`))
+		_, err := NewRepository(db).CreateOnlineRoom(context.Background(), UserInfo{ID: testHostID, DisplayName: "Keita"}, "", 1000, json.RawMessage(`{}`))
 		if !errors.Is(err, ErrRoomCreate) || strings.Contains(err.Error(), "secret-host") {
 			t.Fatalf("err = %v, want sanitized ErrRoomCreate", err)
 		}
@@ -259,7 +325,7 @@ func TestRepoJoinByInviteCodeTx(t *testing.T) {
 }
 
 func TestRepoUpdateOnlineRoomTx(t *testing.T) {
-	t.Run("locks row with FOR UPDATE, enforces host ownership, merges settings, and sets ended_at on finished", func(t *testing.T) {
+	t.Run("locks row with FOR UPDATE, enforces host ownership, merges settings, sets ended_at and releases invite_code on finished", func(t *testing.T) {
 		step := 0
 		var updateArgs []any
 		tx := &fakeTx{
@@ -281,12 +347,16 @@ func TestRepoUpdateOnlineRoomTx(t *testing.T) {
 				}
 				updateArgs = append([]any(nil), args...)
 				return fakeRow{scan: func(dest ...any) error {
-					code := "ABC234"
+					var code *string
+					if args[1].(string) != StatusFinished {
+						c := "ABC234"
+						code = &c
+					}
 					ended := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 					*(dest[0].(*string)) = testSessionID
 					*(dest[1].(*string)) = ModeOnline
 					*(dest[2].(*string)) = args[1].(string)
-					*(dest[3].(**string)) = &code
+					*(dest[3].(**string)) = code
 					*(dest[4].(*string)) = testHostID
 					*(dest[5].(*[]byte)) = []byte(args[2].(string))
 					*(dest[6].(*time.Time)) = time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
@@ -307,10 +377,11 @@ func TestRepoUpdateOnlineRoomTx(t *testing.T) {
 		}
 		if !strings.Contains(tx.queries[0], "FOR UPDATE") ||
 			!strings.Contains(tx.queries[0], "mode = 'online'") ||
+			!strings.Contains(tx.queries[1], "invite_code = CASE WHEN $2 = 'finished' THEN NULL ELSE invite_code END") ||
 			!strings.Contains(tx.queries[1], "COALESCE(ended_at, now())") {
 			t.Fatalf("unexpected SQLs: %v", tx.queries)
 		}
-		if updated.Status != StatusFinished || updated.EndedAt == nil {
+		if updated.Status != StatusFinished || updated.EndedAt == nil || updated.InviteCode != nil {
 			t.Fatalf("unexpected updated session: %+v", updated)
 		}
 		var merged map[string]any
@@ -487,7 +558,7 @@ func TestWithTxCommitFailureSkipsNotification(t *testing.T) {
 				}
 			},
 		}
-		if _, err := NewRepository(db).CreateOnlineRoom(context.Background(), UserInfo{ID: testHostID, DisplayName: "Host"}, 1000, json.RawMessage(`{}`)); !errors.Is(err, commitSentinel) {
+		if _, err := NewRepository(db).CreateOnlineRoom(context.Background(), UserInfo{ID: testHostID, DisplayName: "Host"}, "", 1000, json.RawMessage(`{}`)); !errors.Is(err, commitSentinel) {
 			t.Fatalf("err = %v, want commitSentinel", err)
 		}
 		if db.txCalls != 1 {
