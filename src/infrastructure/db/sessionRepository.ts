@@ -98,7 +98,11 @@ export const supabaseSessionRepository = {
     if (api) return api.createOnlineRoom(input);
 
     const client = requireClient();
-    const inviteCode = generateInviteCode();
+    const customInviteCode = input.inviteCode?.trim().toUpperCase() || undefined;
+    if (customInviteCode !== undefined && !/^[A-Z0-9]{3,12}$/.test(customInviteCode)) {
+      throw new Error("合言葉は3〜12文字の半角英数字で入力してください");
+    }
+    const inviteCode = customInviteCode ?? generateInviteCode();
     const validatedChinchiroRates =
       input.chinchiroRates !== undefined
         ? parseChinchiroHandRateSetting(input.chinchiroRates)
@@ -130,6 +134,9 @@ export const supabaseSessionRepository = {
       .single();
 
     if (created.error) {
+      if (customInviteCode !== undefined && created.error.code === "23505") {
+        throw new Error("その合言葉は現在使用中です。別の合言葉を入力してください");
+      }
       throw new Error(created.error.message);
     }
 
@@ -213,7 +220,9 @@ export const supabaseSessionRepository = {
 
     const client = requireClient();
     const payload =
-      status === "finished" ? { status, ended_at: new Date().toISOString() } : { status };
+      status === "finished"
+        ? { status, ended_at: new Date().toISOString(), invite_code: null }
+        : { status };
     const updated = await client
       .from("sessions")
       .update(payload)

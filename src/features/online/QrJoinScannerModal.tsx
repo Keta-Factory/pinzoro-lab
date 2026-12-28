@@ -13,10 +13,10 @@ function extractInviteCodeFromQr(raw: string): string | null {
   const schemePrefix = "pinzoro-lab://join/";
   if (trimmed.toLowerCase().startsWith(schemePrefix)) {
     const code = trimmed.slice(schemePrefix.length).trim().toUpperCase();
-    return /^[A-Z0-9]{4,12}$/.test(code) ? code : null;
+    return /^[A-Z0-9]{3,12}$/.test(code) ? code : null;
   }
   const upper = trimmed.toUpperCase();
-  return /^[A-Z0-9]{4,12}$/.test(upper) ? upper : null;
+  return /^[A-Z0-9]{3,12}$/.test(upper) ? upper : null;
 }
 
 export function QrJoinScannerModal({ visible, onScannedCode, onClose }: QrJoinScannerModalProps) {

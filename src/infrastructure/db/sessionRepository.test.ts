@@ -584,3 +584,83 @@ it("createOnlineRoom はactiveRoundLineup=nullで初期化し、startOnlineSessi
     settings_json: { activeRoundLineup: lineup, presentationFrequency: "high" },
   });
 });
+
+it("Supabaseフォールバックでカスタム合言葉の正規化・バリデーション・衝突エラー・終了時NULL解放を行う", async () => {
+  const insertedPayloads: Record<string, unknown>[] = [];
+  let finishPayload: Record<string, unknown> | null = null;
+
+  request.mockImplementation(async (input, init) => {
+    const url = new URL(String(input));
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (url.pathname.endsWith("/sessions") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      insertedPayloads.push(body);
+      if (body.invite_code === "1111") {
+        return Response.json(
+          { code: "23505", message: "duplicate key value violates unique constraint" },
+          { status: 409 },
+        );
+      }
+      return Response.json({
+        ...session,
+        status: "waiting",
+        invite_code: body.invite_code,
+        settings_json: body.settings_json,
+      });
+    }
+    if (url.pathname.endsWith("/session_participants") && method === "POST") {
+      return Response.json({}, { status: 201 });
+    }
+    if (url.pathname.endsWith("/sessions") && method === "PATCH") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      finishPayload = body;
+      return Response.json({ ...session, ...body });
+    }
+    return Response.json([]);
+  });
+
+  const hostUser = {
+    id,
+    authProvider: "anonymous" as const,
+    authSubject: id,
+    displayName: "ホスト",
+    friendCode: "ABC123",
+    avatarUrl: null,
+    createdAt: "2026-12-14",
+  };
+
+  const created = await supabaseSessionRepository.createOnlineRoom({
+    hostUser,
+    initialChips: 1000,
+    baseBet: 100,
+    inviteCode: "  nomi ",
+  });
+  expect(created.inviteCode).toBe("NOMI");
+  expect(insertedPayloads[0]?.invite_code).toBe("NOMI");
+
+  await expect(
+    supabaseSessionRepository.createOnlineRoom({
+      hostUser,
+      initialChips: 1000,
+      baseBet: 100,
+      inviteCode: "12",
+    }),
+  ).rejects.toThrow("合言葉は3〜12文字の半角英数字で入力してください");
+
+  await expect(
+    supabaseSessionRepository.createOnlineRoom({
+      hostUser,
+      initialChips: 1000,
+      baseBet: 100,
+      inviteCode: "1111",
+    }),
+  ).rejects.toThrow("その合言葉は現在使用中です。別の合言葉を入力してください");
+
+  const finished = await supabaseSessionRepository.updateSessionStatus(id, "finished");
+  expect(finished.status).toBe("finished");
+  expect(finished.inviteCode).toBeNull();
+  expect(finishPayload).toMatchObject({
+    status: "finished",
+    invite_code: null,
+  });
+});
