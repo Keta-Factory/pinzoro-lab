@@ -27,6 +27,7 @@ var (
 	ErrSessionNotFound     = errors.New("session_not_found")
 	ErrInviteCodeGen       = errors.New("invite_code_gen_failed")
 	ErrInviteCodeCollision = errors.New("invite_code_collision")
+	ErrInviteCodeInUse     = errors.New("invite_code_in_use")
 	ErrRoomQuery           = errors.New("room_query_failed")
 	ErrRoomCreate          = errors.New("room_create_failed")
 	ErrRoomUpdate          = errors.New("room_update_failed")
@@ -79,11 +80,31 @@ func (r *Repository) ResolveUser(ctx context.Context, authSubject string) (UserI
 func (r *Repository) CreateOnlineRoom(
 	ctx context.Context,
 	host UserInfo,
+	customInviteCode string,
 	initialChips int,
 	settingsJSON json.RawMessage,
 ) (Session, error) {
 	txCtx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
+
+	if customInviteCode != "" {
+		var created Session
+		err := r.db.WithTx(txCtx, func(ctx context.Context, tx pgx.Tx) error {
+			sess, err := createOnlineRoomTx(ctx, tx, host, customInviteCode, initialChips, settingsJSON)
+			if err != nil {
+				return err
+			}
+			created = sess
+			return nil
+		})
+		if err != nil {
+			if errors.Is(err, ErrInviteCodeCollision) {
+				return Session{}, ErrInviteCodeInUse
+			}
+			return Session{}, err
+		}
+		return created, nil
+	}
 
 	gen := r.generateCode
 	if gen == nil {
@@ -447,6 +468,7 @@ func updateOnlineRoomTx(
 		`UPDATE public.sessions
 		 SET
 			status = $2,
+			invite_code = CASE WHEN $2 = 'finished' THEN NULL ELSE invite_code END,
 			settings_json = $3::jsonb,
 			ended_at = CASE WHEN $2 = 'finished' THEN COALESCE(ended_at, now()) ELSE ended_at END
 		 WHERE id = $1::uuid AND mode = 'online'

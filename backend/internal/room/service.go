@@ -36,6 +36,7 @@ var (
 	ErrInvalidSessionID             = errors.New("invalid_session_id")
 	ErrInvalidParticipantID         = errors.New("invalid_participant_id")
 	ErrInvalidInviteCode            = errors.New("invalid_invite_code")
+	ErrInvalidCustomInviteCode      = errors.New("invalid_custom_invite_code")
 	ErrInvalidChips                 = errors.New("invalid_chips")
 	ErrInvalidChipAmount            = errors.New("invalid_chip_amount")
 	ErrInvalidGameType              = errors.New("invalid_game_type")
@@ -126,6 +127,7 @@ type CreateRoomInput struct {
 	BaseBet               int
 	PresentationFrequency string
 	ChinchiroRates        *ChinchiroHandRateSetting
+	InviteCode            string
 }
 
 type JoinRoomResult struct {
@@ -178,7 +180,7 @@ type SettleRoundResult struct {
 
 type Store interface {
 	ResolveUser(ctx context.Context, authSubject string) (UserInfo, error)
-	CreateOnlineRoom(ctx context.Context, host UserInfo, initialChips int, settingsJSON json.RawMessage) (Session, error)
+	CreateOnlineRoom(ctx context.Context, host UserInfo, customInviteCode string, initialChips int, settingsJSON json.RawMessage) (Session, error)
 	JoinByInviteCode(ctx context.Context, user UserInfo, inviteCode string) (JoinRoomResult, error)
 	FindOnlineSession(ctx context.Context, sessionID string) (Session, error)
 	ListParticipants(ctx context.Context, sessionID string) ([]Participant, error)
@@ -230,6 +232,11 @@ func (s *Service) CreateRoom(ctx context.Context, authSubject string, in CreateR
 		rates = &validated
 	}
 
+	customInviteCode, err := normalizeCustomInviteCode(in.InviteCode)
+	if err != nil {
+		return Session{}, err
+	}
+
 	me, err := s.store.ResolveUser(ctx, authSubject)
 	if err != nil {
 		return Session{}, err
@@ -251,7 +258,7 @@ func (s *Service) CreateRoom(ctx context.Context, authSubject string, in CreateR
 		return Session{}, ErrRoomCreate
 	}
 
-	created, err := s.store.CreateOnlineRoom(ctx, me, in.InitialChips, settingsBytes)
+	created, err := s.store.CreateOnlineRoom(ctx, me, customInviteCode, in.InitialChips, settingsBytes)
 	if err != nil {
 		return Session{}, err
 	}

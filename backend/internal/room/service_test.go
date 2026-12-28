@@ -40,11 +40,12 @@ type fakeStore struct {
 	user           UserInfo
 	resolveErr     error
 	resolveCalls   int
-	createdSession Session
-	createErr      error
-	gotHost        UserInfo
-	gotInitChips   int
-	gotSettings    json.RawMessage
+	createdSession      Session
+	createErr           error
+	gotHost             UserInfo
+	gotCustomInviteCode string
+	gotInitChips        int
+	gotSettings         json.RawMessage
 
 	joinRes     JoinRoomResult
 	joinErr     error
@@ -91,8 +92,9 @@ func (f *fakeStore) ResolveUser(_ context.Context, _ string) (UserInfo, error) {
 	return f.user, nil
 }
 
-func (f *fakeStore) CreateOnlineRoom(_ context.Context, host UserInfo, initialChips int, settingsJSON json.RawMessage) (Session, error) {
+func (f *fakeStore) CreateOnlineRoom(_ context.Context, host UserInfo, customInviteCode string, initialChips int, settingsJSON json.RawMessage) (Session, error) {
 	f.gotHost = host
+	f.gotCustomInviteCode = customInviteCode
 	f.gotInitChips = initialChips
 	f.gotSettings = append(json.RawMessage(nil), settingsJSON...)
 	if f.createErr != nil {
@@ -296,6 +298,12 @@ func TestServiceCreateRoom(t *testing.T) {
 				Mode:  "custom",
 				Rates: &ChinchiroCustomHandRates{Arashi: math.Inf(-1)},
 			}}, ErrInvalidChinchiroRates},
+			{"custom inviteCode too short", CreateRoomInput{InitialChips: 1000, BaseBet: 100, InviteCode: "12"}, ErrInvalidCustomInviteCode},
+			{"custom inviteCode too long", CreateRoomInput{InitialChips: 1000, BaseBet: 100, InviteCode: "ABCDEFGHIJKLM"}, ErrInvalidCustomInviteCode},
+			{"custom inviteCode with symbol", CreateRoomInput{InitialChips: 1000, BaseBet: 100, InviteCode: "AB-12"}, ErrInvalidCustomInviteCode},
+			{"custom inviteCode with internal space", CreateRoomInput{InitialChips: 1000, BaseBet: 100, InviteCode: "AB 12"}, ErrInvalidCustomInviteCode},
+			{"custom inviteCode non-ASCII", CreateRoomInput{InitialChips: 1000, BaseBet: 100, InviteCode: "あいう"}, ErrInvalidCustomInviteCode},
+			{"custom inviteCode full-width digits", CreateRoomInput{InitialChips: 1000, BaseBet: 100, InviteCode: "１１１１"}, ErrInvalidCustomInviteCode},
 		}
 
 		for _, tc := range cases {
@@ -309,6 +317,49 @@ func TestServiceCreateRoom(t *testing.T) {
 					t.Fatalf("ResolveUser should not be called on validation error")
 				}
 			})
+		}
+	})
+
+	t.Run("normalizes custom inviteCode, treats whitespace-only as auto, and propagates ErrInviteCodeInUse", func(t *testing.T) {
+		validCases := []struct {
+			raw  string
+			want string
+		}{
+			{"", ""},
+			{"   \t ", ""},
+			{"222", "222"},
+			{"  nomi  ", "NOMI"},
+			{"ab1234567890", "AB1234567890"},
+		}
+		for _, tc := range validCases {
+			store := &fakeStore{
+				user:           UserInfo{ID: testHostID, DisplayName: "Keita"},
+				createdSession: Session{ID: testSessionID, Settings: json.RawMessage(`{}`)},
+			}
+			_, err := NewService(store, nil).CreateRoom(context.Background(), "sub_host", CreateRoomInput{
+				InitialChips: 1000,
+				BaseBet:      100,
+				InviteCode:   tc.raw,
+			})
+			if err != nil {
+				t.Fatalf("raw=%q: unexpected err: %v", tc.raw, err)
+			}
+			if store.gotCustomInviteCode != tc.want {
+				t.Fatalf("raw=%q: gotCustomInviteCode=%q, want %q", tc.raw, store.gotCustomInviteCode, tc.want)
+			}
+		}
+
+		conflictStore := &fakeStore{
+			user:      UserInfo{ID: testHostID, DisplayName: "Keita"},
+			createErr: ErrInviteCodeInUse,
+		}
+		_, err := NewService(conflictStore, nil).CreateRoom(context.Background(), "sub_host", CreateRoomInput{
+			InitialChips: 1000,
+			BaseBet:      100,
+			InviteCode:   "1111",
+		})
+		if !errors.Is(err, ErrInviteCodeInUse) {
+			t.Fatalf("err = %v, want ErrInviteCodeInUse", err)
 		}
 	})
 }

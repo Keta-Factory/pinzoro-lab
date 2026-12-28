@@ -12,12 +12,31 @@ import (
 
 const (
 	chinchiroRateSumEpsilon = 1e-9
+	minCustomInviteCodeLen  = 3
+	maxCustomInviteCodeLen  = 12
 	maxInviteCodeInputLen   = 32
 	maxSpectatorIDs         = 50
 	maxLineupChildIDs       = 20
 	maxRoundChipDeltas      = 50
 	maxEntityIDLen          = 128
 )
+
+func normalizeCustomInviteCode(raw string) (string, error) {
+	code := strings.ToUpper(strings.TrimSpace(raw))
+	if code == "" {
+		return "", nil
+	}
+	if len(code) < minCustomInviteCodeLen || len(code) > maxCustomInviteCodeLen {
+		return "", ErrInvalidCustomInviteCode
+	}
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			return "", ErrInvalidCustomInviteCode
+		}
+	}
+	return code, nil
+}
 
 func normalizeUpdatePatch(in UpdateRoomInput) (UpdateRoomInput, error) {
 	if in.GameType != nil && in.ActiveRoundLineup != nil {
