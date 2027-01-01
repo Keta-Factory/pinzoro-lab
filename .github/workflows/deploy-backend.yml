@@ -1,0 +1,90 @@
+name: Deploy Backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Test and vet backend
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          go test -count=1 -race ./...
+          go vet ./...
+
+      - name: Build arm64 Lambda packages
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/deploy
+          mkdir -p /tmp/deploy/api /tmp/deploy/ws
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -o /tmp/deploy/api/bootstrap ./cmd/api
+          zip -j /tmp/deploy/api.zip /tmp/deploy/api/bootstrap
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -o /tmp/deploy/ws/bootstrap ./cmd/ws
+          zip -j /tmp/deploy/ws.zip /tmp/deploy/ws/bootstrap
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-1
+          mask-aws-account-id: true
+
+      - name: Deploy Lambda functions
+        run: |
+          set -euo pipefail
+          echo "Updating pinzoro-lab-dev-api..."
+          aws lambda update-function-code --function-name pinzoro-lab-dev-api --zip-file fileb:///tmp/deploy/api.zip >/dev/null
+          aws lambda wait function-updated --function-name pinzoro-lab-dev-api
+          echo "Updated pinzoro-lab-dev-api."
+          echo "Updating pinzoro-lab-dev-ws..."
+          aws lambda update-function-code --function-name pinzoro-lab-dev-ws --zip-file fileb:///tmp/deploy/ws.zip >/dev/null
+          aws lambda wait function-updated --function-name pinzoro-lab-dev-ws
+          echo "Updated pinzoro-lab-dev-ws."
+
+      - name: Smoke test health endpoint
+        env:
+          API_HEALTH_URL: ${{ secrets.API_HEALTH_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${API_HEALTH_URL:-}" ]; then
+            echo "::warning::API_HEALTH_URL is not configured; skipping health check."
+            exit 0
+          fi
+          rc=0
+          response=$(curl -fsS --max-time 30 --retry 3 --retry-delay 2 "$API_HEALTH_URL" 2>/dev/null) || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "Health check request failed (curl exit ${rc})." >&2
+            exit 1
+          fi
+          if ! jq -e '.db == "ok"' >/dev/null 2>&1 <<<"$response"; then
+            echo "Health check returned unexpected response." >&2
+            exit 1
+          fi
+          echo "Health check passed."
