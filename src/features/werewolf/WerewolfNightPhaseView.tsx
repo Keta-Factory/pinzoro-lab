@@ -196,7 +196,8 @@ function NightResultSection({
   let cardContent = (
     <View style={werewolfStyles.accentCard}>
       <Text style={werewolfStyles.eyebrow}>操作完了</Text>
-      <Text style={werewolfStyles.centerTitle}>{targetName} さんを選択しました</Text>
+      <Text style={werewolfStyles.highlightName}>{targetName}</Text>
+      <Text style={werewolfStyles.centerTitle}>さんを選択しました</Text>
       <Text style={werewolfStyles.centerMutedText}>
         {actor.role === "werewolf"
           ? "初日の夜は襲撃がありません。画面を閉じて次の人へ渡してください。"
@@ -224,7 +225,8 @@ function NightResultSection({
         <Text style={werewolfStyles.eyebrow}>
           {hasLaterWerewolf ? "襲撃希望を記録" : "襲撃先を決定"}
         </Text>
-        <Text style={werewolfStyles.centerTitle}>{targetName} さんを選択しました</Text>
+        <Text style={werewolfStyles.highlightName}>{targetName}</Text>
+        <Text style={werewolfStyles.centerTitle}>さんを選択しました</Text>
         <Text style={werewolfStyles.centerMutedText}>
           {hasLaterWerewolf
             ? "後ろに控える仲間の人狼が上書きしなければ、この相手を襲撃します。"
