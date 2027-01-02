@@ -91,11 +91,11 @@ appId: com.ku74n1.pinzorolab
 - tapOn:
     id: "chinchiro-settings-entry"
     waitToSettleTimeoutMs: 1000
-- scrollUntilVisible:
-    element:
-      id: "chinchiro-shonben-input"
-    direction: DOWN
-    timeout: 15000
+- swipe:
+    start: "50%,70%"
+    end: "50%,25%"
+    duration: 600
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     text: "ションベンの発生確率"
     point: "99%,50%"
