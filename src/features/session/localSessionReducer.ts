@@ -1,10 +1,20 @@
-import { type ActiveRound, isActiveRoundSettled } from "@/domain/games/activeRound";
+import { isActiveRoundSettled, type LocalActiveRound } from "@/domain/games/activeRound";
 import {
   applyBlackjackAction,
   type BlackjackAction,
   createBlackjackRound,
 } from "@/domain/games/blackjack/roundState";
 import type { CasualChinchiroState, ChinchiroPlayMode } from "@/domain/games/chinchiro/casualRules";
+import {
+  applyOfflineRollToRound,
+  type OfflineChinchiroRollOutcome,
+} from "@/domain/games/chinchiro/diceRules";
+import {
+  type ChinchiroRendererMode,
+  DEFAULT_CHINCHIRO_RENDERER_MODE,
+  DEFAULT_SHONBEN_RATE_PERCENT,
+  type OfflineChinchiroDiceSettings,
+} from "@/domain/games/chinchiro/diceSettings";
 import {
   type ChinchiroHandRateSetting,
   type ChinchiroMatchSettings,
@@ -15,7 +25,7 @@ import {
   DEFAULT_PRESENTATION_FREQUENCY,
   type PresentationFrequency,
 } from "@/domain/games/chinchiro/presentationFrequency.data";
-import { applyRollToRound, createChinchiroRound } from "@/domain/games/chinchiro/roundState";
+import { createChinchiroRound } from "@/domain/games/chinchiro/roundState";
 import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 import { mergeShortageSpectatorIds } from "@/domain/session/participation";
 import {
@@ -43,6 +53,7 @@ import {
 import {
   applyLocalChinchiroSettingsUpdate,
   extractLocalChinchiroSettings,
+  extractLocalDiceSettings,
 } from "@/features/session/localChinchiroSettings";
 import {
   type LocalRoundBlock,
@@ -57,6 +68,8 @@ export type { LocalRoundBlock } from "@/features/session/localSessionPlanning";
 export interface LocalSessionConfig {
   readonly gameType: GameType;
   readonly chinchiroPlayMode?: ChinchiroPlayMode;
+  readonly chinchiroRendererMode?: ChinchiroRendererMode;
+  readonly shonbenRatePercent?: number;
   readonly initialChips: number;
   readonly baseBet: number;
   readonly maxRolls: number;
@@ -69,9 +82,10 @@ export interface LocalSessionConfig {
 
 interface LocalResumeSnapshot {
   readonly betPhase: LocalBetPhase | null;
-  readonly activeRound: ActiveRound | null;
+  readonly activeRound: LocalActiveRound | null;
   readonly activeCycleNo: number | null;
   readonly activeRoundChinchiroSettings: ChinchiroMatchSettings | null;
+  readonly activeRoundDiceSettings?: OfflineChinchiroDiceSettings | null;
   readonly roundBlock: LocalRoundBlock | null;
   readonly shortageSpectatorIds: readonly string[];
 }
@@ -81,9 +95,10 @@ export interface LocalSessionStoreState {
   readonly session: SessionState | null;
   readonly casualMatch: CasualChinchiroState | null;
   readonly betPhase: LocalBetPhase | null;
-  readonly activeRound: ActiveRound | null;
+  readonly activeRound: LocalActiveRound | null;
   readonly activeCycleNo: number | null;
   readonly activeRoundChinchiroSettings: ChinchiroMatchSettings | null;
+  readonly activeRoundDiceSettings?: OfflineChinchiroDiceSettings | null;
   readonly roundBlock: LocalRoundBlock | null;
   readonly shortageSpectatorIds: readonly string[];
   readonly resumeSnapshot: LocalResumeSnapshot | null;
@@ -109,7 +124,7 @@ export type LocalSessionAction =
       readonly amount: number;
     }
   | { readonly type: "SKIP_BET_PHASE_WITH_DEFAULT" }
-  | { readonly type: "APPLY_ROLL"; readonly dice: DiceRoll }
+  | { readonly type: "APPLY_ROLL"; readonly dice: DiceRoll | OfflineChinchiroRollOutcome }
   | { readonly type: "RESTART_CASUAL_MATCH" }
   | { readonly type: "APPLY_BLACKJACK_ACTION"; readonly action: BlackjackAction }
   | { readonly type: "SWITCH_GAME"; readonly gameType: GameType }
@@ -117,7 +132,11 @@ export type LocalSessionAction =
       readonly type: "SET_PRESENTATION_FREQUENCY";
       readonly presentationFrequency: PresentationFrequency;
     }
-  | { readonly type: "UPDATE_CHINCHIRO_SETTINGS"; readonly settings: ChinchiroMatchSettings }
+  | {
+      readonly type: "UPDATE_CHINCHIRO_SETTINGS";
+      readonly settings: ChinchiroMatchSettings;
+      readonly diceSettings?: OfflineChinchiroDiceSettings;
+    }
   | { readonly type: "NEXT_ROUND" }
   | { readonly type: "CONTINUE_WITH_SHORTAGE_SPECTATORS" }
   | { readonly type: "ADD_CHIPS"; readonly participantId: string; readonly amount: number }
@@ -129,6 +148,8 @@ export const INITIAL_LOCAL_SESSION_STATE: LocalSessionStoreState = {
   config: {
     gameType: "chinchiro",
     chinchiroPlayMode: "standard",
+    chinchiroRendererMode: DEFAULT_CHINCHIRO_RENDERER_MODE,
+    shonbenRatePercent: DEFAULT_SHONBEN_RATE_PERCENT,
     initialChips: 1000,
     baseBet: 100,
     maxRolls: 3,
@@ -144,6 +165,7 @@ export const INITIAL_LOCAL_SESSION_STATE: LocalSessionStoreState = {
   activeRound: null,
   activeCycleNo: null,
   activeRoundChinchiroSettings: null,
+  activeRoundDiceSettings: null,
   roundBlock: null,
   shortageSpectatorIds: [],
   resumeSnapshot: null,
@@ -157,9 +179,10 @@ function startRoundForSession(
 ): {
   readonly session: SessionState;
   readonly betPhase: LocalBetPhase | null;
-  readonly activeRound: ActiveRound | null;
+  readonly activeRound: LocalActiveRound | null;
   readonly activeCycleNo: number | null;
   readonly activeRoundChinchiroSettings: ChinchiroMatchSettings | null;
+  readonly activeRoundDiceSettings: OfflineChinchiroDiceSettings | null;
   readonly roundBlock: LocalRoundBlock | null;
   readonly shortageSpectatorIds: readonly string[];
 } {
@@ -172,6 +195,7 @@ function startRoundForSession(
       activeRound: null,
       activeCycleNo: null,
       activeRoundChinchiroSettings: null,
+      activeRoundDiceSettings: null,
       roundBlock: toRoundBlock(plan),
       shortageSpectatorIds: nextShortageSpectatorIds,
     };
@@ -185,7 +209,7 @@ function startRoundForSession(
       childIds,
       baseBet: config.baseBet,
     });
-    const activeRound: ActiveRound = { gameType: "blackjack", state: bjState };
+    const activeRound: LocalActiveRound = { gameType: "blackjack", state: bjState };
     if (bjState.phase === "SETTLED") {
       const updatedSession = recordRoundAndAdvanceParent(session, {
         gameType: "blackjack",
@@ -199,6 +223,7 @@ function startRoundForSession(
         activeRound,
         activeCycleNo: cycleNo,
         activeRoundChinchiroSettings: null,
+        activeRoundDiceSettings: null,
         roundBlock: null,
         shortageSpectatorIds: syncShortageSpectatorIds(
           updatedSession,
@@ -213,6 +238,7 @@ function startRoundForSession(
       activeRound,
       activeCycleNo: cycleNo,
       activeRoundChinchiroSettings: null,
+      activeRoundDiceSettings: null,
       roundBlock: null,
       shortageSpectatorIds: nextShortageSpectatorIds,
     };
@@ -230,6 +256,7 @@ function startRoundForSession(
     activeRound: null,
     activeCycleNo: cycleNo,
     activeRoundChinchiroSettings: extractLocalChinchiroSettings(config),
+    activeRoundDiceSettings: extractLocalDiceSettings(config),
     roundBlock: null,
     shortageSpectatorIds: nextShortageSpectatorIds,
   };
@@ -324,8 +351,8 @@ function reduceApplyRoll(
   ) {
     return state;
   }
-  const nextState = applyRollToRound(state.activeRound.state, dice);
-  const nextRound: ActiveRound = { gameType: "chinchiro", state: nextState };
+  const nextState = applyOfflineRollToRound(state.activeRound.state, dice);
+  const nextRound: LocalActiveRound = { gameType: "chinchiro", state: nextState };
   if (nextState.phase !== "SETTLED") {
     return { ...state, activeRound: nextRound };
   }
@@ -360,7 +387,7 @@ function reduceApplyBlackjackAction(
     return state;
   }
   const nextState = applyBlackjackAction(state.activeRound.state, blackjackAction);
-  const nextRound: ActiveRound = { gameType: "blackjack", state: nextState };
+  const nextRound: LocalActiveRound = { gameType: "blackjack", state: nextState };
   if (nextState.phase !== "SETTLED") {
     return { ...state, activeRound: nextRound };
   }
@@ -494,6 +521,7 @@ function reduceFinishSession(state: LocalSessionStoreState): LocalSessionStoreSt
     activeRound: state.activeRound,
     activeCycleNo: state.activeCycleNo,
     activeRoundChinchiroSettings: state.activeRoundChinchiroSettings,
+    activeRoundDiceSettings: state.activeRoundDiceSettings ?? null,
     roundBlock: state.roundBlock,
     shortageSpectatorIds: state.shortageSpectatorIds,
   };
@@ -505,6 +533,7 @@ function reduceFinishSession(state: LocalSessionStoreState): LocalSessionStoreSt
     activeRound: null,
     activeCycleNo: null,
     activeRoundChinchiroSettings: null,
+    activeRoundDiceSettings: null,
     roundBlock: null,
     shortageSpectatorIds: [],
     resumeSnapshot,
@@ -525,6 +554,7 @@ function reduceResumeSession(state: LocalSessionStoreState): LocalSessionStoreSt
       activeRound: state.resumeSnapshot.activeRound,
       activeCycleNo: state.resumeSnapshot.activeCycleNo,
       activeRoundChinchiroSettings: state.resumeSnapshot.activeRoundChinchiroSettings,
+      activeRoundDiceSettings: state.resumeSnapshot.activeRoundDiceSettings ?? null,
       roundBlock: state.resumeSnapshot.roundBlock,
       shortageSpectatorIds: syncShortageSpectatorIds(
         resumedSession,
@@ -549,10 +579,16 @@ export function localSessionReducer(
 ): LocalSessionStoreState {
   switch (action.type) {
     case "START_SESSION": {
+      const normalizedDice = extractLocalDiceSettings(action.config);
       if (isCasualChinchiroConfig(action.config)) {
         return {
           ...INITIAL_LOCAL_SESSION_STATE,
-          config: { ...action.config, chinchiroPlayMode: "casual" },
+          config: {
+            ...action.config,
+            chinchiroPlayMode: "casual",
+            chinchiroRendererMode: normalizedDice.rendererMode,
+            shonbenRatePercent: normalizedDice.shonbenRatePercent,
+          },
           casualMatch: createCasualMatchFromNames(action.playerNames),
         };
       }
@@ -564,6 +600,8 @@ export function localSessionReducer(
       const normalizedConfig: LocalSessionConfig = {
         ...action.config,
         chinchiroPlayMode: "standard",
+        chinchiroRendererMode: normalizedDice.rendererMode,
+        shonbenRatePercent: normalizedDice.shonbenRatePercent,
       };
       const baseSession = createSession({
         id: `local-session-${Date.now()}`,
@@ -620,7 +658,11 @@ export function localSessionReducer(
       };
 
     case "UPDATE_CHINCHIRO_SETTINGS": {
-      const nextConfig = applyLocalChinchiroSettingsUpdate(state.config, action.settings);
+      const nextConfig = applyLocalChinchiroSettingsUpdate(
+        state.config,
+        action.settings,
+        action.diceSettings,
+      );
       return nextConfig ? { ...state, config: nextConfig } : state;
     }
 

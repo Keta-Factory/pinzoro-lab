@@ -3,24 +3,6 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CASINO_THEME } from "@/components/casino/theme.data";
-import {
-  type ActiveRound,
-  getActiveRoundChipDeltas,
-  getActiveRoundParentId,
-  getActiveRoundTurnPlayerId,
-  isActiveRoundSettled,
-} from "@/domain/games/activeRound";
-import { getGameCatalogEntry } from "@/domain/games/catalog.data";
-import {
-  areChinchiroMatchSettingsEqual,
-  getMaxHandRateWarningLevel,
-} from "@/domain/games/chinchiro/gameSettings";
-import {
-  findDefaultBetShortageChildIds,
-  findRejoinChoiceCandidateIds,
-  planNextRound,
-} from "@/domain/session/participation";
-import type { SessionState } from "@/domain/session/session";
 import { buildChinchiroConfirmedHandsMap } from "@/features/games/chinchiro/confirmedHands";
 import { claimInitialLocalTableE2eRng } from "@/features/games/chinchiro/renderers/slot/e2eSlotRng";
 import { AddChipsModal } from "@/features/session/AddChipsModal";
@@ -31,248 +13,8 @@ import { GameSwitcherModal } from "@/features/session/GameSwitcherModal";
 import { LocalCasualPlayView } from "@/features/session/LocalCasualPlayView";
 import { ActiveGameStageSection, MemberRosterSection } from "@/features/session/LocalPlaySections";
 import { useLocalSession } from "@/features/session/LocalSessionContext";
-import { extractLocalChinchiroSettings } from "@/features/session/localChinchiroSettings";
-import type {
-  LocalBetPhase,
-  LocalRoundBlock,
-  LocalSessionConfig,
-} from "@/features/session/localSessionReducer";
+import { deriveLocalPlayView } from "@/features/session/localPlayViewModel";
 import { SpectatorRejoinChoiceCard } from "@/features/session/SpectatorRejoinChoiceCard";
-
-function resolveTurnIds(
-  betPhase: LocalBetPhase | null,
-  activeRound: ActiveRound | null,
-): {
-  readonly parentId: string;
-  readonly activeBetChildId: string | null;
-  readonly activePlayerId: string | null;
-} {
-  if (betPhase) {
-    const activeBetChildId = betPhase.childIds[betPhase.activeChildIndex] ?? null;
-    return {
-      parentId: betPhase.parentId,
-      activeBetChildId,
-      activePlayerId: activeBetChildId,
-    };
-  }
-  if (activeRound) {
-    return {
-      parentId: getActiveRoundParentId(activeRound),
-      activeBetChildId: null,
-      activePlayerId: getActiveRoundTurnPlayerId(activeRound),
-    };
-  }
-  return { parentId: "", activeBetChildId: null, activePlayerId: null };
-}
-
-function resolvePausedCycleNo(input: {
-  readonly session: SessionState;
-  readonly config: LocalSessionConfig;
-  readonly roundBlock: LocalRoundBlock | null;
-  readonly shortageSpectatorIds: readonly string[];
-  readonly lastRoundRecord: SessionState["rounds"][number] | null;
-}): number {
-  if (
-    input.roundBlock?.reason === "fixed_bet_shortage" &&
-    input.roundBlock.continuationLineup !== null
-  ) {
-    return input.roundBlock.continuationLineup.cycleNo;
-  }
-  const isFixedBet = input.config.gameType === "blackjack";
-  const plan = planNextRound({
-    participants: input.session.participants,
-    lastRound: input.lastRoundRecord
-      ? {
-          parentParticipantId: input.lastRoundRecord.parentParticipantId,
-          cycleNo: input.lastRoundRecord.cycleNo,
-        }
-      : null,
-    betMode: isFixedBet ? "fixed" : "custom",
-    baseBet: input.config.baseBet,
-    acknowledgedShortageSpectatorIds: isFixedBet ? input.shortageSpectatorIds : undefined,
-  });
-  if (plan.status === "ready") {
-    return plan.lineup.cycleNo;
-  }
-  if (plan.reason === "fixed_bet_shortage" && plan.continuationLineup !== null) {
-    return plan.continuationLineup.cycleNo;
-  }
-  return input.lastRoundRecord?.cycleNo ?? input.session.cycleNo;
-}
-
-function resolveDisplayCycleNo(input: {
-  readonly session: SessionState;
-  readonly config: LocalSessionConfig;
-  readonly betPhase: LocalBetPhase | null;
-  readonly activeRound: ActiveRound | null;
-  readonly roundBlock: LocalRoundBlock | null;
-  readonly shortageSpectatorIds: readonly string[];
-  readonly isSettled: boolean;
-  readonly activeCycleNo: number | null;
-}): number {
-  if (input.betPhase) {
-    return input.betPhase.cycleNo;
-  }
-  const lastRoundRecord = input.session.rounds[input.session.rounds.length - 1] ?? null;
-  if (!input.activeRound) {
-    return resolvePausedCycleNo({
-      session: input.session,
-      config: input.config,
-      roundBlock: input.roundBlock,
-      shortageSpectatorIds: input.shortageSpectatorIds,
-      lastRoundRecord,
-    });
-  }
-  if (input.isSettled) {
-    return lastRoundRecord?.cycleNo ?? input.activeCycleNo ?? input.session.cycleNo;
-  }
-  return input.activeCycleNo ?? input.session.cycleNo;
-}
-
-function resolveActiveLineup(
-  betPhase: LocalBetPhase | null,
-  activeRound: ActiveRound | null,
-  isSettled: boolean,
-): { readonly parentId: string; readonly childIds: readonly string[] } | null {
-  if (betPhase) {
-    return { parentId: betPhase.parentId, childIds: betPhase.childIds };
-  }
-  if (activeRound && !isSettled) {
-    return { parentId: activeRound.state.parentId, childIds: activeRound.state.childIds };
-  }
-  return null;
-}
-
-function resolveRejoinChoice(input: {
-  readonly session: SessionState;
-  readonly config: LocalSessionConfig;
-  readonly shortageSpectatorIds: readonly string[];
-  readonly isSettled: boolean;
-  readonly keepSpectatingChoice: { readonly roundCount: number; readonly ids: readonly string[] };
-}) {
-  const candidateIds = input.isSettled
-    ? findRejoinChoiceCandidateIds({
-        participants: input.session.participants,
-        betMode: input.config.gameType === "blackjack" ? "fixed" : "custom",
-        baseBet: input.config.baseBet,
-        acknowledgedShortageSpectatorIds: input.shortageSpectatorIds,
-      })
-    : [];
-  const keepSpectatingIds =
-    input.keepSpectatingChoice.roundCount === input.session.rounds.length
-      ? input.keepSpectatingChoice.ids
-      : [];
-  return {
-    rejoinCandidates: input.session.participants.filter((participant) =>
-      candidateIds.includes(participant.id),
-    ),
-    keepSpectatingIds,
-    pendingRejoinChoiceCount: candidateIds.filter(
-      (participantId) => !keepSpectatingIds.includes(participantId),
-    ).length,
-  };
-}
-
-function deriveLocalPlayView(input: {
-  readonly session: SessionState;
-  readonly config: LocalSessionConfig;
-  readonly betPhase: LocalBetPhase | null;
-  readonly activeRound: ActiveRound | null;
-  readonly activeCycleNo: number | null;
-  readonly activeRoundChinchiroSettings: ReturnType<typeof extractLocalChinchiroSettings> | null;
-  readonly roundBlock: LocalRoundBlock | null;
-  readonly shortageSpectatorIds: readonly string[];
-  readonly keepSpectatingChoice: {
-    readonly roundCount: number;
-    readonly ids: readonly string[];
-  };
-}) {
-  const { session, config, betPhase, activeRound, roundBlock, shortageSpectatorIds } = input;
-  const { parentId, activeBetChildId, activePlayerId } = resolveTurnIds(betPhase, activeRound);
-  const parent = session.participants.find((participant) => participant.id === parentId);
-  const activePlayer = session.participants.find(
-    (participant) => participant.id === activePlayerId,
-  );
-  const isSettled = activeRound ? isActiveRoundSettled(activeRound) : false;
-  const chipDeltas = activeRound ? getActiveRoundChipDeltas(activeRound) : {};
-  const displayCycleNo = resolveDisplayCycleNo({
-    session,
-    config,
-    betPhase,
-    activeRound,
-    roundBlock,
-    shortageSpectatorIds,
-    isSettled,
-    activeCycleNo: input.activeCycleNo,
-  });
-  const currentGameType = activeRound ? activeRound.gameType : config.gameType;
-  const currentGame = getGameCatalogEntry(currentGameType);
-  const childBetsMap =
-    activeRound?.gameType === "chinchiro" ? activeRound.state.childBets : betPhase?.bets;
-  const activeLineup = resolveActiveLineup(betPhase, activeRound, isSettled);
-  const betShortageChildIds = betPhase
-    ? findDefaultBetShortageChildIds({
-        participants: session.participants,
-        childIds: betPhase.childIds,
-        confirmedBets: betPhase.bets,
-        baseBet: config.baseBet,
-      })
-    : [];
-  const rosterShortageIds =
-    roundBlock?.reason === "fixed_bet_shortage"
-      ? roundBlock.shortageParticipantIds
-      : betShortageChildIds;
-  const parentDisplayName = parent?.displayName ?? (roundBlock ? "一時停止中" : "待機中");
-  const isNextRoundFixedBet = config.gameType === "blackjack";
-  const rejoin = resolveRejoinChoice({
-    session,
-    config,
-    shortageSpectatorIds,
-    isSettled,
-    keepSpectatingChoice: input.keepSpectatingChoice,
-  });
-  const savedChinchiroSettings = extractLocalChinchiroSettings(config);
-  const hasActiveUnsettledChinchiro =
-    betPhase !== null || (activeRound?.gameType === "chinchiro" && !isSettled);
-  const effectiveRoundChinchiroSettings =
-    input.activeRoundChinchiroSettings ?? savedChinchiroSettings;
-  const hasPendingChinchiroSettingsChange =
-    hasActiveUnsettledChinchiro &&
-    !areChinchiroMatchSettingsEqual(effectiveRoundChinchiroSettings, savedChinchiroSettings);
-  const settingsWarningLevel = getMaxHandRateWarningLevel(savedChinchiroSettings.handRates);
-  const nextApplyRoundNo = session.rounds.length + (hasActiveUnsettledChinchiro ? 2 : 1);
-  let settingsTimingPhase: "in_round" | "between_rounds" | "other_game" = "between_rounds";
-  if (currentGameType !== "chinchiro") {
-    settingsTimingPhase = "other_game";
-  } else if (hasActiveUnsettledChinchiro) {
-    settingsTimingPhase = "in_round";
-  }
-
-  return {
-    parentId,
-    activeBetChildId,
-    activePlayerId,
-    activePlayer,
-    isSettled,
-    chipDeltas,
-    displayCycleNo,
-    currentGameType,
-    currentGame,
-    childBetsMap,
-    activeLineup,
-    rosterShortageIds,
-    parentDisplayName,
-    isNextRoundFixedBet,
-    ...rejoin,
-    savedChinchiroSettings,
-    hasActiveUnsettledChinchiro,
-    effectiveRoundChinchiroSettings,
-    hasPendingChinchiroSettingsChange,
-    settingsWarningLevel,
-    nextApplyRoundNo,
-    settingsTimingPhase,
-  };
-}
 
 export default function LocalPlayScreen() {
   const router = useRouter();
@@ -308,6 +50,7 @@ export default function LocalPlayScreen() {
     activeRound,
     activeCycleNo,
     activeRoundChinchiroSettings,
+    activeRoundDiceSettings,
     roundBlock,
     shortageSpectatorIds,
     config,
@@ -371,8 +114,10 @@ export default function LocalPlayScreen() {
     keepSpectatingIds,
     pendingRejoinChoiceCount,
     savedChinchiroSettings,
+    savedDiceSettings,
     hasActiveUnsettledChinchiro,
     effectiveRoundChinchiroSettings,
+    effectiveRoundDiceSettings,
     hasPendingChinchiroSettingsChange,
     settingsWarningLevel,
     nextApplyRoundNo,
@@ -384,6 +129,7 @@ export default function LocalPlayScreen() {
     activeRound,
     activeCycleNo,
     activeRoundChinchiroSettings,
+    activeRoundDiceSettings: activeRoundDiceSettings ?? null,
     roundBlock,
     shortageSpectatorIds,
     keepSpectatingChoice,
@@ -477,6 +223,8 @@ export default function LocalPlayScreen() {
           vitaTriggerRate={config.vitaTriggerRate}
           chinchiroRates={effectiveRoundChinchiroSettings.handRates}
           vitaFrequency={effectiveRoundChinchiroSettings.vitaFrequency}
+          chinchiroRendererMode={effectiveRoundDiceSettings.rendererMode}
+          shonbenRatePercent={effectiveRoundDiceSettings.shonbenRatePercent}
           presentationFrequency={config.presentationFrequency}
           rejoinChoice={
             <SpectatorRejoinChoiceCard
@@ -535,13 +283,15 @@ export default function LocalPlayScreen() {
       <ChinchiroSettingsModal
         visible={settingsModalOpen}
         savedSettings={savedChinchiroSettings}
+        savedDiceSettings={savedDiceSettings}
         activeRoundSettings={hasActiveUnsettledChinchiro ? effectiveRoundChinchiroSettings : null}
+        activeRoundDiceSettings={hasActiveUnsettledChinchiro ? effectiveRoundDiceSettings : null}
         showVitaControl
         timingPhase={settingsTimingPhase}
         applyFromRoundNo={nextApplyRoundNo}
         currentRoundNo={hasActiveUnsettledChinchiro ? session.rounds.length + 1 : null}
-        onSave={(next) => {
-          updateChinchiroSettings(next);
+        onSave={(next, nextDice) => {
+          updateChinchiroSettings(next, nextDice);
           return true;
         }}
         onClose={() => setSettingsModalOpen(false)}

@@ -20,11 +20,16 @@ import {
 } from "@/domain/games/chinchiro/gameSettings.data";
 import { ChinchiroDangerBanner } from "@/features/session/ChinchiroDangerBanner";
 import { ChinchiroRateSlider } from "@/features/session/ChinchiroRateSlider";
+import {
+  OfflineChinchiroDiceControls,
+  type OfflineDiceControlsProps,
+} from "@/features/session/OfflineChinchiroDiceControls";
 
 interface ChinchiroSettingsEditorProps {
   readonly rateDraft: ChinchiroRateDraft;
   readonly vitaFrequency: VitaFrequencyPreset;
   readonly showVitaControl: boolean;
+  readonly offlineDiceControls?: Omit<OfflineDiceControlsProps, "readOnly">;
   readonly readOnly?: boolean;
   readonly timingMessage?: string;
   readonly activeRoundSummary?: string | null;
@@ -297,6 +302,7 @@ export function ChinchiroSettingsEditor({
   rateDraft,
   vitaFrequency,
   showVitaControl,
+  offlineDiceControls,
   readOnly = false,
   timingMessage,
   activeRoundSummary,
@@ -308,6 +314,7 @@ export function ChinchiroSettingsEditor({
   const maxWarningLevel = getMaxDraftWarningLevel(validation.numericValues);
   const maxWarning = CHINCHIRO_RATE_WARNING_META[maxWarningLevel];
   const invalidKeySet = new Set(validation.valid ? [] : validation.invalidKeys);
+  const isDiceRenderer = offlineDiceControls?.rendererMode === "dice";
 
   return (
     <View
@@ -344,7 +351,11 @@ export function ChinchiroSettingsEditor({
       )}
 
       <View style={styles.block}>
-        <Text style={styles.blockHeading}>1投ごとの特別役確率（ビタ前・各0〜100%）</Text>
+        <Text style={styles.blockHeading}>
+          {isDiceRenderer
+            ? "丼内に収まった時の特別役確率（各0〜100%）"
+            : "1投ごとの特別役確率（ビタ前・各0〜100%）"}
+        </Text>
         <View style={styles.rowsList}>
           {CHINCHIRO_RATE_KEYS.map((key) => (
             <HandRateControlRow
@@ -367,12 +378,18 @@ export function ChinchiroSettingsEditor({
         <RateDistributionSummary validation={validation} isDefault={rateDraft.isDefault} />
       </View>
 
-      <VitaFrequencySection
-        vitaFrequency={vitaFrequency}
-        showVitaControl={showVitaControl}
-        readOnly={readOnly}
-        onChangeVitaFrequency={onChangeVitaFrequency}
-      />
+      {offlineDiceControls && (
+        <OfflineChinchiroDiceControls {...offlineDiceControls} readOnly={readOnly} />
+      )}
+
+      {!isDiceRenderer && (
+        <VitaFrequencySection
+          vitaFrequency={vitaFrequency}
+          showVitaControl={showVitaControl}
+          readOnly={readOnly}
+          onChangeVitaFrequency={onChangeVitaFrequency}
+        />
+      )}
     </View>
   );
 }
