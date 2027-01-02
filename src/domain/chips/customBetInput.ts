@@ -1,4 +1,5 @@
 import { BET_AMOUNTS, type BetAmountOption } from "./betMotion.data";
+import { parsePositiveIntegerInput } from "./positiveIntegerInput";
 
 export const MIN_CUSTOM_BET_AMOUNT = 1;
 export const MAX_CUSTOM_BET_AMOUNT = 1_000_000;
@@ -23,7 +24,6 @@ export interface CustomBetControlState {
   readonly errorMessage: string | null;
 }
 
-const MAX_CUSTOM_BET_DIGITS = String(MAX_CUSTOM_BET_AMOUNT).length;
 const MIN_CUSTOM_BET_LABEL = MIN_CUSTOM_BET_AMOUNT.toLocaleString("en-US");
 const MAX_CUSTOM_BET_LABEL = MAX_CUSTOM_BET_AMOUNT.toLocaleString("en-US");
 
@@ -42,37 +42,10 @@ export function getCustomBetInputErrorMessage(reason: CustomBetInputErrorCode): 
 }
 
 export function parseCustomBetInput(raw: string): CustomBetParseResult {
-  const trimmed = raw.replace(/^[\s\u3000]+|[\s\u3000]+$/g, "");
-  if (trimmed.length === 0) {
-    return { ok: false, reason: "empty" };
-  }
-
-  const normalized = trimmed
-    .replace(/[\uFF10-\uFF19]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
-    .replace(/\uFF0C/g, ",");
-
-  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(normalized)) {
-    return { ok: false, reason: "invalid_format" };
-  }
-
-  const digitsOnly = normalized.replace(/,/g, "");
-  const trimmedDigits = digitsOnly.replace(/^0+/, "");
-  if (trimmedDigits.length === 0) {
-    return { ok: false, reason: "out_of_min" };
-  }
-  if (trimmedDigits.length > MAX_CUSTOM_BET_DIGITS) {
-    return { ok: false, reason: "out_of_max" };
-  }
-
-  const amount = Number(trimmedDigits);
-  if (!Number.isSafeInteger(amount) || amount > MAX_CUSTOM_BET_AMOUNT) {
-    return { ok: false, reason: "out_of_max" };
-  }
-  if (amount < MIN_CUSTOM_BET_AMOUNT) {
-    return { ok: false, reason: "out_of_min" };
-  }
-
-  return { ok: true, amount };
+  return parsePositiveIntegerInput(raw, {
+    min: MIN_CUSTOM_BET_AMOUNT,
+    max: MAX_CUSTOM_BET_AMOUNT,
+  });
 }
 
 export function evaluateCustomBetControlState(
