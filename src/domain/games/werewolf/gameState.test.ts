@@ -15,7 +15,7 @@ import {
   revealCurrentRole,
   startDiscussionTimer,
   submitNightAction,
-  tickDiscussionTimer,
+  syncDiscussionTimer,
 } from "@/domain/games/werewolf/gameState";
 import {
   evaluateWerewolfWinner,
@@ -24,6 +24,8 @@ import {
   getCurrentNightActor,
   getCurrentNightChoice,
   getCurrentRolePlayer,
+  getDiscussionRemainingMs,
+  getDiscussionRemainingSeconds,
   getFellowWerewolves,
   getLastWerewolfAttackTargetId,
   getNightActionCandidates,
@@ -221,7 +223,7 @@ describe("werewolf multi-day flow and timer", () => {
       ),
     );
 
-    state = confirmVote(openVotePhase(proceedFromMorning(state)), "player-3");
+    state = confirmVote(openVotePhase(proceedFromMorning(state), 0), "player-3");
     expect(state.day).toBe(2);
     expect(state.stage.phase).toBe("night");
     if (state.stage.phase === "night") {
@@ -283,7 +285,7 @@ describe("werewolf multi-day flow and timer", () => {
     expect(restarted.dayLogs).toEqual([]);
   });
 
-  it("handles discussion timer bounds, vote roundtrip, dead player rejection, and vote victories", () => {
+  it("handles vote roundtrip, dead player rejection, and vote victories", () => {
     let state = proceedFromMorning(
       finishRemainingNightTurns(
         finishRoleReveals(
@@ -299,43 +301,128 @@ describe("werewolf multi-day flow and timer", () => {
       ),
     );
 
-    state = startDiscussionTimer(state);
-    state = tickDiscussionTimer(state, 0);
-    state = tickDiscussionTimer(state, -5);
-    state = tickDiscussionTimer(state, 1.5);
-    state = tickDiscussionTimer(state, 60);
+    state = startDiscussionTimer(state, 10_000);
+    state = returnToDiscussion(openVotePhase(state, 25_000));
     expect(state.stage.phase).toBe("discussion");
     if (state.stage.phase === "discussion") {
-      expect(state.stage.remainingSeconds).toBe(0);
-      expect(state.stage.timerRunning).toBe(false);
+      expect(state.stage.timer.status).toBe("paused");
+      expect(getDiscussionRemainingSeconds(state.stage.timer, 999_999)).toBe(45);
     }
 
-    const cannotStartAtZero = startDiscussionTimer(state);
-    if (cannotStartAtZero.stage.phase === "discussion") {
-      expect(cannotStartAtZero.stage.timerRunning).toBe(false);
-    }
-
-    state = startDiscussionTimer(extendDiscussionTimer(state, 60));
-    state = tickDiscussionTimer(state, 15);
-    state = returnToDiscussion(openVotePhase(state));
-    if (state.stage.phase === "discussion") {
-      expect(state.stage.remainingSeconds).toBe(45);
-      expect(state.stage.timerRunning).toBe(false);
-    }
-    state = pauseDiscussionTimer(startDiscussionTimer(state));
     expect(formatDiscussionRemaining(45)).toBe("00:45");
     expect(formatDiscussionRemaining(145)).toBe("02:25");
     expect(formatDiscussionRemaining(-10)).toBe("00:00");
 
-    const wolfWinByVote = confirmVote(openVotePhase(state), "player-4");
+    const wolfWinByVote = confirmVote(openVotePhase(state, 30_000), "player-4");
     expect(wolfWinByVote.stage).toEqual({ phase: "finished", winner: "werewolf" });
 
-    const afterExileOneWolf = confirmVote(openVotePhase(state), "player-1");
+    const afterExileOneWolf = confirmVote(openVotePhase(state, 30_000), "player-1");
     const day2Vote = openVotePhase(
       proceedFromMorning(finishRemainingNightTurns(afterExileOneWolf)),
+      30_000,
     );
     expect(() => confirmVote(day2Vote, "player-1")).toThrow();
     const villagerWinByVote = confirmVote(day2Vote, "player-2");
     expect(villagerWinByVote.stage).toEqual({ phase: "finished", winner: "villager" });
+  });
+});
+
+describe("werewolf elapsed-time discussion timer", () => {
+  function enterDiscussion(discussionMinutes = 1): WerewolfGameState {
+    return proceedFromMorning(
+      finishRemainingNightTurns(
+        finishRoleReveals(
+          createWerewolfGame(
+            {
+              playerNames: ["狼1", "占", "村1", "村2"],
+              werewolfCount: 1,
+              discussionMinutes,
+            },
+            IDENTITY_RANDOM,
+          ),
+        ),
+      ),
+    );
+  }
+
+  it("tracks real elapsed time across long suspension and stops cleanly at zero", () => {
+    let state = startDiscussionTimer(enterDiscussion(3), 100_000);
+    expect(state.stage.phase).toBe("discussion");
+    if (state.stage.phase !== "discussion") {
+      return;
+    }
+
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 100_000)).toBe(180);
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 145_000)).toBe(135);
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 100_000 - 5_000)).toBe(180);
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 279_999)).toBe(1);
+    expect(syncDiscussionTimer(state, 279_999)).toBe(state);
+
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 280_000)).toBe(0);
+    expect(getDiscussionRemainingMs(state.stage.timer, 4_000_000)).toBe(0);
+
+    state = syncDiscussionTimer(state, 4_000_000);
+    expect(state.stage.phase).toBe("discussion");
+    if (state.stage.phase === "discussion") {
+      expect(state.stage.timer).toEqual({ status: "paused", remainingMs: 0 });
+    }
+
+    const restartedAtZero = startDiscussionTimer(state, 4_001_000);
+    expect(restartedAtZero.stage.phase).toBe("discussion");
+    if (restartedAtZero.stage.phase === "discussion") {
+      expect(restartedAtZero.stage.timer.status).toBe("paused");
+    }
+  });
+
+  it("preserves exact remaining time across pause and resume without losing elapsed duration", () => {
+    let state = startDiscussionTimer(enterDiscussion(1), 10_000);
+    state = pauseDiscussionTimer(state, 22_400);
+    expect(state.stage.phase).toBe("discussion");
+    if (state.stage.phase !== "discussion") {
+      return;
+    }
+    expect(state.stage.timer).toEqual({ status: "paused", remainingMs: 47_600 });
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 500_000)).toBe(48);
+
+    state = startDiscussionTimer(state, 322_400);
+    if (state.stage.phase !== "discussion") {
+      return;
+    }
+    expect(state.stage.timer.status).toBe("running");
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 323_000)).toBe(47);
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 369_999)).toBe(1);
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 370_000)).toBe(0);
+
+    state = syncDiscussionTimer(state, 370_000);
+    if (state.stage.phase === "discussion") {
+      expect(state.stage.timer).toEqual({ status: "paused", remainingMs: 0 });
+    }
+  });
+
+  it("extends by +1 minute while running, while paused, and after reaching zero", () => {
+    let state = startDiscussionTimer(enterDiscussion(1), 10_000);
+    state = extendDiscussionTimer(state, 0, 20_000);
+    state = extendDiscussionTimer(state, -60, 20_000);
+    state = extendDiscussionTimer(state, 60, Number.NaN);
+
+    state = extendDiscussionTimer(state, 60, 25_000);
+    expect(state.stage.phase).toBe("discussion");
+    if (state.stage.phase !== "discussion") {
+      return;
+    }
+    expect(state.stage.timer.status).toBe("running");
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 25_000)).toBe(105);
+    expect(getDiscussionRemainingSeconds(state.stage.timer, 40_000)).toBe(90);
+
+    const expiredThenExtended = extendDiscussionTimer(state, 60, 200_000);
+    expect(expiredThenExtended.stage.phase).toBe("discussion");
+    if (expiredThenExtended.stage.phase === "discussion") {
+      expect(expiredThenExtended.stage.timer).toEqual({ status: "paused", remainingMs: 60_000 });
+    }
+
+    const pausedExtended = extendDiscussionTimer(enterDiscussion(1), 60, 0);
+    if (pausedExtended.stage.phase === "discussion") {
+      expect(pausedExtended.stage.timer).toEqual({ status: "paused", remainingMs: 120_000 });
+    }
   });
 });

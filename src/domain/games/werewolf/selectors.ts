@@ -1,4 +1,5 @@
 import type {
+  DiscussionTimerState,
   NightSession,
   NightSubmittedChoice,
   WerewolfGameState,
@@ -126,6 +127,22 @@ export function isSecretWerewolfScreen(state: WerewolfGameState): boolean {
     return state.stage.night.screen !== "handoff";
   }
   return false;
+}
+
+export function getDiscussionRemainingMs(timer: DiscussionTimerState, nowMs: number): number {
+  if (timer.status === "paused") {
+    return Number.isFinite(timer.remainingMs) ? Math.max(0, timer.remainingMs) : 0;
+  }
+  const baseMs = Number.isFinite(timer.baseRemainingMs) ? Math.max(0, timer.baseRemainingMs) : 0;
+  if (!Number.isFinite(nowMs) || !Number.isFinite(timer.startedAtMs)) {
+    return baseMs;
+  }
+  const elapsedMs = Math.max(0, nowMs - timer.startedAtMs);
+  return Math.max(0, baseMs - elapsedMs);
+}
+
+export function getDiscussionRemainingSeconds(timer: DiscussionTimerState, nowMs: number): number {
+  return Math.ceil(getDiscussionRemainingMs(timer, nowMs) / 1000);
 }
 
 export function formatDiscussionRemaining(remainingSeconds: number): string {

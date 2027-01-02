@@ -1,6 +1,7 @@
 import {
   evaluateWerewolfWinner,
   getCurrentNightActor,
+  getDiscussionRemainingMs,
   getLastWerewolfAttackTargetId,
   getNightActionCandidates,
   getNightActionKind,
@@ -279,35 +280,82 @@ export function proceedFromMorning(state: WerewolfGameState): WerewolfGameState 
     stage: {
       phase: "discussion",
       morningVictimId: state.stage.morningVictimId,
-      remainingSeconds: state.config.discussionMinutes * 60,
-      timerRunning: false,
+      timer: {
+        status: "paused",
+        remainingMs: state.config.discussionMinutes * 60_000,
+      },
     },
   };
 }
 
-export function startDiscussionTimer(state: WerewolfGameState): WerewolfGameState {
-  if (state.stage.phase !== "discussion" || state.stage.remainingSeconds <= 0) {
+export function syncDiscussionTimer(state: WerewolfGameState, nowMs: number): WerewolfGameState {
+  if (state.stage.phase !== "discussion" || state.stage.timer.status !== "running") {
+    return state;
+  }
+  if (!Number.isFinite(nowMs)) {
+    return state;
+  }
+  const remainingMs = getDiscussionRemainingMs(state.stage.timer, nowMs);
+  if (remainingMs > 0) {
     return state;
   }
   return {
     ...state,
-    stage: { ...state.stage, timerRunning: true },
+    stage: {
+      ...state.stage,
+      timer: { status: "paused", remainingMs: 0 },
+    },
   };
 }
 
-export function pauseDiscussionTimer(state: WerewolfGameState): WerewolfGameState {
-  if (state.stage.phase !== "discussion") {
+export function startDiscussionTimer(state: WerewolfGameState, nowMs: number): WerewolfGameState {
+  if (state.stage.phase !== "discussion" || !Number.isFinite(nowMs)) {
+    return state;
+  }
+  const { timer } = state.stage;
+  if (timer.status === "running") {
+    return syncDiscussionTimer(state, nowMs);
+  }
+  const remainingMs = getDiscussionRemainingMs(timer, nowMs);
+  if (remainingMs <= 0) {
     return state;
   }
   return {
     ...state,
-    stage: { ...state.stage, timerRunning: false },
+    stage: {
+      ...state.stage,
+      timer: {
+        status: "running",
+        startedAtMs: nowMs,
+        baseRemainingMs: remainingMs,
+      },
+    },
+  };
+}
+
+export function pauseDiscussionTimer(state: WerewolfGameState, nowMs: number): WerewolfGameState {
+  if (state.stage.phase !== "discussion" || state.stage.timer.status !== "running") {
+    return state;
+  }
+  if (!Number.isFinite(nowMs)) {
+    return state;
+  }
+  return {
+    ...state,
+    stage: {
+      ...state.stage,
+      timer: {
+        status: "paused",
+        remainingMs: getDiscussionRemainingMs(state.stage.timer, nowMs),
+      },
+    },
   };
 }
 
 export function extendDiscussionTimer(
   state: WerewolfGameState,
-  addedSeconds = 60,
+  addedSeconds: number,
+  nowMs: number,
 ): WerewolfGameState {
   if (state.stage.phase !== "discussion") {
     return state;
@@ -315,38 +363,54 @@ export function extendDiscussionTimer(
   if (!Number.isInteger(addedSeconds) || addedSeconds <= 0) {
     return state;
   }
+  const addedMs = addedSeconds * 1000;
+  const { timer } = state.stage;
+  if (timer.status === "paused") {
+    return {
+      ...state,
+      stage: {
+        ...state.stage,
+        timer: {
+          status: "paused",
+          remainingMs: getDiscussionRemainingMs(timer, nowMs) + addedMs,
+        },
+      },
+    };
+  }
+  if (!Number.isFinite(nowMs)) {
+    return state;
+  }
+  const remainingMs = getDiscussionRemainingMs(timer, nowMs);
+  if (remainingMs <= 0) {
+    return {
+      ...state,
+      stage: {
+        ...state.stage,
+        timer: {
+          status: "paused",
+          remainingMs: addedMs,
+        },
+      },
+    };
+  }
   return {
     ...state,
     stage: {
       ...state.stage,
-      remainingSeconds: state.stage.remainingSeconds + addedSeconds,
+      timer: {
+        status: "running",
+        startedAtMs: nowMs,
+        baseRemainingMs: remainingMs + addedMs,
+      },
     },
   };
 }
 
-export function tickDiscussionTimer(
-  state: WerewolfGameState,
-  elapsedSeconds = 1,
-): WerewolfGameState {
-  if (state.stage.phase !== "discussion" || !state.stage.timerRunning) {
-    return state;
-  }
-  if (!Number.isInteger(elapsedSeconds) || elapsedSeconds <= 0) {
-    return state;
-  }
-  const nextRemaining = Math.max(0, state.stage.remainingSeconds - elapsedSeconds);
-  return {
-    ...state,
-    stage: {
-      ...state.stage,
-      remainingSeconds: nextRemaining,
-      timerRunning: nextRemaining > 0,
-    },
-  };
-}
-
-export function openVotePhase(state: WerewolfGameState): WerewolfGameState {
+export function openVotePhase(state: WerewolfGameState, nowMs: number): WerewolfGameState {
   if (state.stage.phase !== "discussion") {
+    return state;
+  }
+  if (state.stage.timer.status === "running" && !Number.isFinite(nowMs)) {
     return state;
   }
   return {
@@ -354,7 +418,7 @@ export function openVotePhase(state: WerewolfGameState): WerewolfGameState {
     stage: {
       phase: "vote",
       morningVictimId: state.stage.morningVictimId,
-      discussionRemainingSeconds: state.stage.remainingSeconds,
+      discussionRemainingMs: getDiscussionRemainingMs(state.stage.timer, nowMs),
     },
   };
 }
@@ -363,13 +427,18 @@ export function returnToDiscussion(state: WerewolfGameState): WerewolfGameState 
   if (state.stage.phase !== "vote") {
     return state;
   }
+  const remainingMs = Number.isFinite(state.stage.discussionRemainingMs)
+    ? Math.max(0, state.stage.discussionRemainingMs)
+    : 0;
   return {
     ...state,
     stage: {
       phase: "discussion",
       morningVictimId: state.stage.morningVictimId,
-      remainingSeconds: state.stage.discussionRemainingSeconds,
-      timerRunning: false,
+      timer: {
+        status: "paused",
+        remainingMs,
+      },
     },
   };
 }

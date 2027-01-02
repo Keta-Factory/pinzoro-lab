@@ -39,6 +39,17 @@ export interface DayLogEntry {
   readonly executedPlayerId: string | null;
 }
 
+export type DiscussionTimerState =
+  | {
+      readonly status: "paused";
+      readonly remainingMs: number;
+    }
+  | {
+      readonly status: "running";
+      readonly startedAtMs: number;
+      readonly baseRemainingMs: number;
+    };
+
 export type WerewolfPhaseState =
   | { readonly phase: "role_handoff"; readonly playerIndex: number }
   | { readonly phase: "role_reveal"; readonly playerIndex: number }
@@ -51,13 +62,12 @@ export type WerewolfPhaseState =
   | {
       readonly phase: "discussion";
       readonly morningVictimId: string | null;
-      readonly remainingSeconds: number;
-      readonly timerRunning: boolean;
+      readonly timer: DiscussionTimerState;
     }
   | {
       readonly phase: "vote";
       readonly morningVictimId: string | null;
-      readonly discussionRemainingSeconds: number;
+      readonly discussionRemainingMs: number;
     }
   | { readonly phase: "finished"; readonly winner: WerewolfWinner };
 

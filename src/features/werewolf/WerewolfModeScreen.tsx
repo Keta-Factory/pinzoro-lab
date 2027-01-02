@@ -18,7 +18,7 @@ import {
   revealCurrentRole,
   startDiscussionTimer,
   submitNightAction,
-  tickDiscussionTimer,
+  syncDiscussionTimer,
 } from "@/domain/games/werewolf/gameState";
 import {
   clampWerewolfCount,
@@ -87,12 +87,14 @@ export function WerewolfModeScreen({ onExitToHome }: WerewolfModeScreenProps) {
   const [setupError, setSetupError] = useState<string | null>(null);
   const [game, setGame] = useState<WerewolfGameState | null>(null);
   const [isLeaving, setIsLeaving] = useState(false);
+  const [timerNowMs, setTimerNowMs] = useState(() => Date.now());
 
   const confirmOpenRef = useRef(false);
 
   const isGameInProgress = game !== null && game.stage.phase !== "finished";
   const shouldPreventLeave = isGameInProgress && !isLeaving;
-  const isDiscussionTimerRunning = game?.stage.phase === "discussion" && game.stage.timerRunning;
+  const isDiscussionTimerRunning =
+    game?.stage.phase === "discussion" && game.stage.timer.status === "running";
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextAppState) => {
@@ -107,10 +109,22 @@ export function WerewolfModeScreen({ onExitToHome }: WerewolfModeScreenProps) {
     if (!isDiscussionTimerRunning) {
       return;
     }
-    const timerId = setInterval(() => {
-      setGame((current) => (current ? tickDiscussionTimer(current, 1) : current));
-    }, 1000);
-    return () => clearInterval(timerId);
+    const syncNow = () => {
+      const now = Date.now();
+      setTimerNowMs(now);
+      setGame((current) => (current ? syncDiscussionTimer(current, now) : current));
+    };
+    syncNow();
+    const timerId = setInterval(syncNow, 250);
+    const subscription = AppState.addEventListener("change", (nextAppState) => {
+      if (nextAppState === "active") {
+        syncNow();
+      }
+    });
+    return () => {
+      clearInterval(timerId);
+      subscription.remove();
+    };
   }, [isDiscussionTimerRunning]);
 
   const showLeaveConfirmation = useCallback((onConfirmed: () => void) => {
@@ -279,14 +293,25 @@ export function WerewolfModeScreen({ onExitToHome }: WerewolfModeScreenProps) {
 
   return (
     <WerewolfDayPhaseView
+      nowMs={timerNowMs}
       onConfirmVote={(targetPlayerId) =>
         setGame((current) => (current ? confirmVote(current, targetPlayerId) : current))
       }
-      onExtendTimer={() =>
-        setGame((current) => (current ? extendDiscussionTimer(current, 60) : current))
-      }
-      onOpenVote={() => setGame((current) => (current ? openVotePhase(current) : current))}
-      onPauseTimer={() => setGame((current) => (current ? pauseDiscussionTimer(current) : current))}
+      onExtendTimer={() => {
+        const now = Date.now();
+        setTimerNowMs(now);
+        setGame((current) => (current ? extendDiscussionTimer(current, 60, now) : current));
+      }}
+      onOpenVote={() => {
+        const now = Date.now();
+        setTimerNowMs(now);
+        setGame((current) => (current ? openVotePhase(current, now) : current));
+      }}
+      onPauseTimer={() => {
+        const now = Date.now();
+        setTimerNowMs(now);
+        setGame((current) => (current ? pauseDiscussionTimer(current, now) : current));
+      }}
       onProceedFromMorning={() =>
         setGame((current) => (current ? proceedFromMorning(current) : current))
       }
@@ -294,7 +319,11 @@ export function WerewolfModeScreen({ onExitToHome }: WerewolfModeScreenProps) {
       onReturnToDiscussion={() =>
         setGame((current) => (current ? returnToDiscussion(current) : current))
       }
-      onStartTimer={() => setGame((current) => (current ? startDiscussionTimer(current) : current))}
+      onStartTimer={() => {
+        const now = Date.now();
+        setTimerNowMs(now);
+        setGame((current) => (current ? startDiscussionTimer(current, now) : current));
+      }}
       state={game}
     />
   );

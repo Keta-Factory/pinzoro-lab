@@ -3,6 +3,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import {
   formatDiscussionRemaining,
   getAlivePlayers,
+  getDiscussionRemainingSeconds,
   getPlayerById,
 } from "@/domain/games/werewolf/selectors";
 import type { WerewolfGameState, WerewolfPlayer } from "@/domain/games/werewolf/types";
@@ -15,6 +16,7 @@ type VoteSelection =
 
 interface WerewolfDayPhaseViewProps {
   readonly state: WerewolfGameState;
+  readonly nowMs: number;
   readonly onProceedFromMorning: () => void;
   readonly onStartTimer: () => void;
   readonly onPauseTimer: () => void;
@@ -88,6 +90,7 @@ function MorningSection({
 
 function DiscussionSection({
   state,
+  nowMs,
   alivePlayers,
   onStartTimer,
   onPauseTimer,
@@ -95,6 +98,7 @@ function DiscussionSection({
   onOpenVote,
 }: {
   readonly state: WerewolfGameState;
+  readonly nowMs: number;
   readonly alivePlayers: readonly WerewolfPlayer[];
   readonly onStartTimer: () => void;
   readonly onPauseTimer: () => void;
@@ -104,14 +108,17 @@ function DiscussionSection({
   if (state.stage.phase !== "discussion") {
     return null;
   }
-  const { remainingSeconds, timerRunning } = state.stage;
-  const canToggleTimer = timerRunning || remainingSeconds > 0;
+  const remainingSeconds = getDiscussionRemainingSeconds(state.stage.timer, nowMs);
+  const timerRunning = state.stage.timer.status === "running" && remainingSeconds > 0;
+  const canToggleTimer = remainingSeconds > 0;
 
   return (
     <>
       <View style={werewolfStyles.accentCard}>
         <Text style={werewolfStyles.eyebrow}>DISCUSSION TIMER</Text>
-        <Text style={werewolfStyles.timerText}>{formatDiscussionRemaining(remainingSeconds)}</Text>
+        <Text style={werewolfStyles.timerText} testID="werewolf-discussion-timer">
+          {formatDiscussionRemaining(remainingSeconds)}
+        </Text>
         <Text style={werewolfStyles.centerMutedText}>
           {remainingSeconds === 0
             ? "議論時間が終了しました。投票へ進んでください。"
@@ -284,6 +291,7 @@ function VoteSection({
 
 export function WerewolfDayPhaseView({
   state,
+  nowMs,
   onProceedFromMorning,
   onStartTimer,
   onPauseTimer,
@@ -332,6 +340,7 @@ export function WerewolfDayPhaseView({
       {stagePhase === "discussion" && (
         <DiscussionSection
           alivePlayers={alivePlayers}
+          nowMs={nowMs}
           onExtendTimer={onExtendTimer}
           onOpenVote={onOpenVote}
           onPauseTimer={onPauseTimer}
