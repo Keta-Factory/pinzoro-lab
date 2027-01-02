@@ -1,0 +1,82 @@
+appId: com.ku74n1.pinzorolab
+---
+- runFlow: open-local-table.yaml
+- extendedWaitUntil:
+    visible:
+      text: "^＋チップ$"
+      enabled: true
+    timeout: 15000
+- tapOn:
+    text: "^＋チップ$"
+    enabled: true
+    index: 0
+- extendedWaitUntil:
+    visible: "チップを追加（リバイ）"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "1〜50,000"
+- assertVisible:
+    text: "^チップを追加$"
+    enabled: true
+- takeScreenshot: 05-add-chips-modal-open
+- tapOn:
+    text: "追加するチップ数を入力"
+    point: "95%,50%"
+- eraseText: 10
+- inputText: "1234"
+- waitForAnimationToEnd
+- assertVisible: "追加するチップ数を入力"
+- assertVisible:
+    text: "^チップを追加$"
+    enabled: true
+- takeScreenshot: 06-add-chips-custom-1234-keyboard
+- tapOn:
+    text: "追加するチップ数を入力"
+    point: "95%,50%"
+- eraseText: 10
+- inputText: "50001"
+- extendedWaitUntil:
+    visible: "50,000以下で入力してください"
+    timeout: 5000
+- waitForAnimationToEnd
+- assertVisible:
+    text: "^チップを追加$"
+    enabled: false
+- takeScreenshot: 07-add-chips-over-max-error
+- tapOn:
+    text: "追加するチップ数を入力"
+    point: "95%,50%"
+- eraseText: 10
+- inputText: "50000"
+- extendedWaitUntil:
+    notVisible: "50,000以下で入力してください"
+    timeout: 5000
+- waitForAnimationToEnd
+- assertVisible:
+    text: "^チップを追加$"
+    enabled: true
+- tapOn:
+    text: "追加するチップ数を入力"
+    point: "95%,50%"
+- eraseText: 10
+- inputText: "1234"
+- waitForAnimationToEnd
+- tapOn:
+    text: "^チップを追加$"
+    enabled: true
+- extendedWaitUntil:
+    notVisible: "チップを追加（リバイ）"
+    timeout: 10000
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "参加メンバーの持ちチップ"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element: "^2,234$"
+    direction: DOWN
+    timeout: 15000
+- assertVisible: "^PLAYER 1$"
+- assertVisible: "^2,234$"
+- takeScreenshot: 08-add-chips-applied-2234
+- assertNotVisible: "表示エラーが発生しました"

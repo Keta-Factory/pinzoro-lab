@@ -260,7 +260,9 @@ appId: com.ku74n1.pinzorolab
             - tapOn:
                 text: "^[+]5000$"
                 retryTapIfNoChange: false
-            - tapOn: "^[+]5000 追加$"
+            - tapOn:
+                text: "^チップを追加$"
+                enabled: true
             - extendedWaitUntil:
                 notVisible: "チップを追加（リバイ）"
                 timeout: 10000
@@ -314,7 +316,9 @@ appId: com.ku74n1.pinzorolab
             - tapOn:
                 text: "^[+]5000$"
                 retryTapIfNoChange: false
-            - tapOn: "^[+]5000 追加$"
+            - tapOn:
+                text: "^チップを追加$"
+                enabled: true
             - extendedWaitUntil:
                 notVisible: "チップを追加（リバイ）"
                 timeout: 10000
