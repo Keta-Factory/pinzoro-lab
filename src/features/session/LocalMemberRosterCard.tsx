@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { ChipStackView } from "@/components/ChipStackView";
 import { CASINO_THEME } from "@/components/casino/theme.data";
 import { PlayerRoleBadge } from "@/components/PlayerColorBadge";
-import type { ChinchiroHand } from "@/domain/games/chinchiro/rules";
+import type { OfflineChinchiroHand } from "@/domain/games/chinchiro/diceRules";
 import { type RoundLineup, resolveParticipantTableStatus } from "@/domain/session/participation";
 import { resolveParticipantColor, resolveRosterCardColors } from "@/domain/session/playerColors";
 import { PARENT_GOLD_DECORATION } from "@/domain/session/playerColors.data";
@@ -18,7 +18,7 @@ interface LocalMemberRosterCardProps {
   readonly activePlayerId: string | null;
   readonly isBetPhase: boolean;
   readonly participantBet: number | undefined;
-  readonly confirmedHand?: ChinchiroHand;
+  readonly confirmedHand?: OfflineChinchiroHand;
   readonly activeLineup: Pick<RoundLineup, "parentId" | "childIds"> | null;
   readonly shortageIds: readonly string[];
   readonly betMode: "custom" | "fixed";

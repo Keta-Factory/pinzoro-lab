@@ -8,6 +8,8 @@ import {
   getCasualActivePlayerIds,
   getCasualTurnPlayerId,
 } from "@/domain/games/chinchiro/casualRules";
+import type { OfflineChinchiroRollOutcome } from "@/domain/games/chinchiro/diceRules";
+import type { OfflineChinchiroDiceSettings } from "@/domain/games/chinchiro/diceSettings";
 import {
   type ChinchiroMatchSettings,
   getMaxHandRateWarningLevel,
@@ -17,22 +19,29 @@ import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 import { createCasualChinchiroTurnBannerDescriptor } from "@/domain/games/chinchiro/turnBanner";
 import { formatCasualHandLabel, getHandAccentColor } from "@/features/games/chinchiro/handLabel";
 import { PresentationFrequencySelector } from "@/features/games/chinchiro/PresentationFrequencySelector";
+import { DiceBowlRenderer } from "@/features/games/chinchiro/renderers/dice/DiceBowlRenderer";
 import { SlotMachineRenderer } from "@/features/games/chinchiro/renderers/slot/SlotMachineRenderer";
 import { ChinchiroSettingsEntryButton } from "@/features/session/ChinchiroSettingsEntryButton";
 import { ChinchiroSettingsModal } from "@/features/session/ChinchiroSettingsModal";
 import { confirmFinishCasualSession } from "@/features/session/confirmFinishSession";
 import { CasualMemberRoster } from "@/features/session/LocalCasualRoster";
 import { LocalCasualStatusSection } from "@/features/session/LocalCasualStatusSection";
-import { extractLocalChinchiroSettings } from "@/features/session/localChinchiroSettings";
+import {
+  extractLocalChinchiroSettings,
+  extractLocalDiceSettings,
+} from "@/features/session/localChinchiroSettings";
 import type { LocalSessionConfig } from "@/features/session/localSessionReducer";
 
 interface LocalCasualPlayViewProps {
   readonly casualMatch: CasualChinchiroState;
   readonly config: LocalSessionConfig;
-  readonly onApplyRoll: (dice: DiceRoll) => void;
+  readonly onApplyRoll: (dice: DiceRoll | OfflineChinchiroRollOutcome) => void;
   readonly onRestartMatch: () => void;
   readonly onChangePresentationFrequency: (frequency: PresentationFrequency) => void;
-  readonly onUpdateChinchiroSettings: (settings: ChinchiroMatchSettings) => void;
+  readonly onUpdateChinchiroSettings: (
+    settings: ChinchiroMatchSettings,
+    diceSettings?: OfflineChinchiroDiceSettings,
+  ) => void;
   readonly onFinishToHome: () => void;
 }
 
@@ -88,6 +97,8 @@ export function LocalCasualPlayView({
   const activePlayer = casualMatch.players.find((player) => player.id === activePlayerId);
   const isFinished = casualMatch.stage.phase === "FINISHED";
   const savedChinchiroSettings = extractLocalChinchiroSettings(config);
+  const savedDiceSettings = extractLocalDiceSettings(config);
+  const isDiceRenderer = savedDiceSettings.rendererMode === "dice";
   const settingsWarningLevel = getMaxHandRateWarningLevel(savedChinchiroSettings.handRates);
   const { meta, headline, roleLabel } = resolveCasualHeaderCopy(casualMatch, activePlayer);
 
@@ -160,26 +171,41 @@ export function LocalCasualPlayView({
         />
 
         <View style={styles.slotStageExpand}>
-          <SlotMachineRenderer
-            disabled={isFinished}
-            hideMultipliers
-            allowVita={savedChinchiroSettings.vitaFrequency !== "none"}
-            vitaTriggerRate={config.vitaTriggerRate}
-            chinchiroRates={savedChinchiroSettings.handRates}
-            vitaFrequency={savedChinchiroSettings.vitaFrequency}
-            presentationFrequency={config.presentationFrequency}
-            rollAttemptKey={rollAttemptKey}
-            playerName={activePlayer?.displayName}
-            turnBanner={turnBanner}
-            onRollComplete={onApplyRoll}
-          />
+          {isDiceRenderer ? (
+            <DiceBowlRenderer
+              disabled={isFinished}
+              hideMultipliers
+              chinchiroRates={savedChinchiroSettings.handRates}
+              shonbenRatePercent={savedDiceSettings.shonbenRatePercent}
+              rollAttemptKey={rollAttemptKey}
+              playerName={activePlayer?.displayName}
+              turnBanner={turnBanner}
+              onRollComplete={onApplyRoll}
+            />
+          ) : (
+            <SlotMachineRenderer
+              disabled={isFinished}
+              hideMultipliers
+              allowVita={savedChinchiroSettings.vitaFrequency !== "none"}
+              vitaTriggerRate={config.vitaTriggerRate}
+              chinchiroRates={savedChinchiroSettings.handRates}
+              vitaFrequency={savedChinchiroSettings.vitaFrequency}
+              presentationFrequency={config.presentationFrequency}
+              rollAttemptKey={rollAttemptKey}
+              playerName={activePlayer?.displayName}
+              turnBanner={turnBanner}
+              onRollComplete={onApplyRoll}
+            />
+          )}
         </View>
 
-        <PresentationFrequencySelector
-          compact
-          value={config.presentationFrequency}
-          onChange={onChangePresentationFrequency}
-        />
+        {!isDiceRenderer && (
+          <PresentationFrequencySelector
+            compact
+            value={config.presentationFrequency}
+            onChange={onChangePresentationFrequency}
+          />
+        )}
 
         <CasualMemberRoster casualMatch={casualMatch} activePlayerId={activePlayerId} />
       </ScrollView>
@@ -187,11 +213,12 @@ export function LocalCasualPlayView({
       <ChinchiroSettingsModal
         visible={settingsModalOpen}
         savedSettings={savedChinchiroSettings}
+        savedDiceSettings={savedDiceSettings}
         showVitaControl
         timingPhase="casual_next_roll"
         applyFromRoundNo={casualMatch.turnSequence + 1}
-        onSave={(next) => {
-          onUpdateChinchiroSettings(next);
+        onSave={(next, nextDice) => {
+          onUpdateChinchiroSettings(next, nextDice);
           return true;
         }}
         onClose={() => setSettingsModalOpen(false)}

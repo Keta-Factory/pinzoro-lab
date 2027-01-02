@@ -1,5 +1,7 @@
 import { createContext, type ReactNode, useContext, useMemo, useReducer } from "react";
 import type { BlackjackAction } from "@/domain/games/blackjack/roundState";
+import type { OfflineChinchiroRollOutcome } from "@/domain/games/chinchiro/diceRules";
+import type { OfflineChinchiroDiceSettings } from "@/domain/games/chinchiro/diceSettings";
 import type { ChinchiroMatchSettings } from "@/domain/games/chinchiro/gameSettings";
 import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { DiceRoll } from "@/domain/games/chinchiro/rules";
@@ -17,12 +19,15 @@ interface LocalSessionContextValue {
   confirmChildBet(childId: string, roundIndex: number, amount: number): void;
   updateConfirmedChildBet(childId: string, roundIndex: number, amount: number): void;
   skipBetPhaseWithDefault(): void;
-  applyRoll(dice: DiceRoll): void;
+  applyRoll(dice: DiceRoll | OfflineChinchiroRollOutcome): void;
   restartCasualMatch(): void;
   applyBlackjackAction(action: BlackjackAction): void;
   switchGame(gameType: GameType): void;
   setPresentationFrequency(presentationFrequency: PresentationFrequency): void;
-  updateChinchiroSettings(settings: ChinchiroMatchSettings): void;
+  updateChinchiroSettings(
+    settings: ChinchiroMatchSettings,
+    diceSettings?: OfflineChinchiroDiceSettings,
+  ): void;
   nextRound(): void;
   continueWithShortageSpectators(): void;
   addChips(participantId: string, amount: number): void;
@@ -52,8 +57,8 @@ export function LocalSessionProvider({ children }: { readonly children: ReactNod
       switchGame: (gameType) => dispatch({ type: "SWITCH_GAME", gameType }),
       setPresentationFrequency: (presentationFrequency) =>
         dispatch({ type: "SET_PRESENTATION_FREQUENCY", presentationFrequency }),
-      updateChinchiroSettings: (settings) =>
-        dispatch({ type: "UPDATE_CHINCHIRO_SETTINGS", settings }),
+      updateChinchiroSettings: (settings, diceSettings) =>
+        dispatch({ type: "UPDATE_CHINCHIRO_SETTINGS", settings, diceSettings }),
       nextRound: () => dispatch({ type: "NEXT_ROUND" }),
       continueWithShortageSpectators: () => dispatch({ type: "CONTINUE_WITH_SHORTAGE_SPECTATORS" }),
       addChips: (participantId, amount) => dispatch({ type: "ADD_CHIPS", participantId, amount }),

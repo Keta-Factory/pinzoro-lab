@@ -11,6 +11,15 @@ import {
 } from "react-native";
 import { CASINO_THEME } from "@/components/casino/theme.data";
 import {
+  areOfflineChinchiroDiceSettingsEqual,
+  type ChinchiroRendererMode,
+  createShonbenRateText,
+  DEFAULT_SHONBEN_RATE_PERCENT,
+  type OfflineChinchiroDiceSettings,
+  stepShonbenRateText,
+  validateShonbenRateText,
+} from "@/domain/games/chinchiro/diceSettings";
+import {
   areChinchiroMatchSettingsEqual,
   type ChinchiroMatchSettings,
   createRateDraftFromSetting,
@@ -29,7 +38,9 @@ import { ChinchiroSettingsEditor } from "@/features/session/ChinchiroSettingsEdi
 interface ChinchiroSettingsModalProps {
   readonly visible: boolean;
   readonly savedSettings: ChinchiroMatchSettings;
+  readonly savedDiceSettings?: OfflineChinchiroDiceSettings;
   readonly activeRoundSettings?: ChinchiroMatchSettings | null;
+  readonly activeRoundDiceSettings?: OfflineChinchiroDiceSettings | null;
   readonly showVitaControl: boolean;
   readonly readOnly?: boolean;
   readonly busy?: boolean;
@@ -42,12 +53,16 @@ interface ChinchiroSettingsModalProps {
     | "casual_next_roll";
   readonly applyFromRoundNo: number;
   readonly currentRoundNo?: number | null;
-  readonly onSave: (settings: ChinchiroMatchSettings) => Promise<boolean> | boolean;
+  readonly onSave: (
+    settings: ChinchiroMatchSettings,
+    diceSettings?: OfflineChinchiroDiceSettings,
+  ) => Promise<boolean> | boolean;
   readonly onClose: () => void;
 }
 
 function formatActiveRoundSummary(
   activeRoundSettings: ChinchiroMatchSettings | null | undefined,
+  activeRoundDiceSettings: OfflineChinchiroDiceSettings | null | undefined,
   currentRoundNo: number | null | undefined,
   showVitaControl: boolean,
 ): string | null {
@@ -57,6 +72,9 @@ function formatActiveRoundSummary(
     activeRoundSettings.handRates.mode === "default"
       ? "役確率: 既定(216通り等確率)"
       : `嵐${formatRatePercent(eff.arashi)}% / ピン${formatRatePercent(eff.pinzoro)}% / ヒフミ${formatRatePercent(eff.hifumi)}% / シゴロ${formatRatePercent(eff.shigoro)}%`;
+  if (activeRoundDiceSettings?.rendererMode === "dice") {
+    return `進行中の第${currentRoundNo}局の適用値：サイコロ ・ ションベン${formatRatePercent(activeRoundDiceSettings.shonbenRatePercent)}% ・ ${ratePart}`;
+  }
   const vitaPart = showVitaControl
     ? ` ・ ビタ:${VITA_FREQUENCY_META[activeRoundSettings.vitaFrequency].label}`
     : "";
@@ -66,7 +84,9 @@ function formatActiveRoundSummary(
 export function ChinchiroSettingsModal({
   visible,
   savedSettings,
+  savedDiceSettings,
   activeRoundSettings,
+  activeRoundDiceSettings,
   showVitaControl,
   readOnly = false,
   busy = false,
@@ -76,17 +96,25 @@ export function ChinchiroSettingsModal({
   onSave,
   onClose,
 }: ChinchiroSettingsModalProps) {
+  const hasOfflineDiceControls = savedDiceSettings !== undefined;
   const [rateDraft, setRateDraft] = useState(() =>
     createRateDraftFromSetting(savedSettings.handRates),
   );
   const [vitaFrequency, setVitaFrequency] = useState<VitaFrequencyPreset>(
     savedSettings.vitaFrequency,
   );
+  const [rendererMode, setRendererMode] = useState<ChinchiroRendererMode>(
+    savedDiceSettings?.rendererMode ?? "slot",
+  );
+  const [shonbenText, setShonbenText] = useState(() =>
+    createShonbenRateText(savedDiceSettings?.shonbenRatePercent ?? DEFAULT_SHONBEN_RATE_PERCENT),
+  );
   const [isSaving, setIsSaving] = useState(false);
   const isSavingRef = useRef(false);
   const isMountedRef = useRef(true);
   const wasVisibleRef = useRef(false);
   const lastSyncedRef = useRef<ChinchiroMatchSettings>(savedSettings);
+  const lastSyncedDiceRef = useRef<OfflineChinchiroDiceSettings | undefined>(savedDiceSettings);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -99,17 +127,28 @@ export function ChinchiroSettingsModal({
     const justOpened = visible && !wasVisibleRef.current;
     wasVisibleRef.current = visible;
     if (!visible) return;
-    if (
-      justOpened ||
-      (readOnly && !areChinchiroMatchSettingsEqual(lastSyncedRef.current, savedSettings))
-    ) {
+    const syncedChanged =
+      !areChinchiroMatchSettingsEqual(lastSyncedRef.current, savedSettings) ||
+      !areOfflineChinchiroDiceSettingsEqual(lastSyncedDiceRef.current, savedDiceSettings);
+    if (justOpened || (readOnly && syncedChanged)) {
       lastSyncedRef.current = savedSettings;
+      lastSyncedDiceRef.current = savedDiceSettings;
       setRateDraft(createRateDraftFromSetting(savedSettings.handRates));
       setVitaFrequency(savedSettings.vitaFrequency);
+      setRendererMode(savedDiceSettings?.rendererMode ?? "slot");
+      setShonbenText(
+        createShonbenRateText(
+          savedDiceSettings?.shonbenRatePercent ?? DEFAULT_SHONBEN_RATE_PERCENT,
+        ),
+      );
     }
-  }, [readOnly, savedSettings, visible]);
+  }, [readOnly, savedDiceSettings, savedSettings, visible]);
 
   const validation = validateRateDraft(rateDraft);
+  const shonbenValidation = validateShonbenRateText(shonbenText);
+  const isShonbenValid =
+    !hasOfflineDiceControls || rendererMode !== "dice" || shonbenValidation.valid;
+  const isFormValid = validation.valid && isShonbenValid;
   const isSubmitting = busy || isSaving;
   const timingMessage = formatChinchiroApplyTimingText({
     phase: timingPhase,
@@ -118,6 +157,7 @@ export function ChinchiroSettingsModal({
   });
   const activeSummary = formatActiveRoundSummary(
     activeRoundSettings,
+    activeRoundDiceSettings,
     currentRoundNo,
     showVitaControl,
   );
@@ -125,18 +165,38 @@ export function ChinchiroSettingsModal({
   const handleResetDefault = () => {
     if (isSubmitting) return;
     setRateDraft(createRateDraftFromSetting(DEFAULT_CHINCHIRO_HAND_RATE_SETTING));
-    setVitaFrequency(showVitaControl ? "normal" : "none");
+    if (!(hasOfflineDiceControls && rendererMode === "dice")) {
+      setVitaFrequency(showVitaControl ? "normal" : "none");
+    }
+    if (hasOfflineDiceControls) {
+      setShonbenText(createShonbenRateText(DEFAULT_SHONBEN_RATE_PERCENT));
+    }
+  };
+
+  const buildNextDiceSettings = (): OfflineChinchiroDiceSettings | undefined => {
+    if (!hasOfflineDiceControls) return undefined;
+    const fallbackShonben = savedDiceSettings?.shonbenRatePercent ?? DEFAULT_SHONBEN_RATE_PERCENT;
+    return {
+      rendererMode,
+      shonbenRatePercent:
+        rendererMode === "dice" && shonbenValidation.valid
+          ? shonbenValidation.value
+          : fallbackShonben,
+    };
   };
 
   const handleSave = async () => {
-    if (readOnly || busy || isSavingRef.current || !validation.valid) return;
+    if (readOnly || busy || isSavingRef.current || !validation.valid || !isShonbenValid) return;
     isSavingRef.current = true;
     setIsSaving(true);
     try {
-      const saved = await onSave({
-        handRates: validation.setting,
-        vitaFrequency: showVitaControl ? vitaFrequency : "none",
-      });
+      const saved = await onSave(
+        {
+          handRates: validation.setting,
+          vitaFrequency: showVitaControl ? vitaFrequency : "none",
+        },
+        buildNextDiceSettings(),
+      );
       if (saved && isMountedRef.current) {
         onClose();
       }
@@ -167,6 +227,18 @@ export function ChinchiroSettingsModal({
               rateDraft={rateDraft}
               vitaFrequency={vitaFrequency}
               showVitaControl={showVitaControl}
+              offlineDiceControls={
+                hasOfflineDiceControls
+                  ? {
+                      rendererMode,
+                      shonbenText,
+                      onChangeRendererMode: setRendererMode,
+                      onChangeShonbenText: setShonbenText,
+                      onStepShonben: (delta) =>
+                        setShonbenText((prev) => stepShonbenRateText(prev, delta)),
+                    }
+                  : undefined
+              }
               readOnly={readOnly}
               timingMessage={timingMessage}
               activeRoundSummary={activeSummary}
@@ -188,8 +260,8 @@ export function ChinchiroSettingsModal({
             {!readOnly && (
               <Pressable
                 testID="chinchiro-settings-save"
-                disabled={isSubmitting || !validation.valid}
-                style={[styles.saveButton, (isSubmitting || !validation.valid) && styles.disabled]}
+                disabled={isSubmitting || !isFormValid}
+                style={[styles.saveButton, (isSubmitting || !isFormValid) && styles.disabled]}
                 onPress={() => void handleSave()}
               >
                 <Text style={styles.saveText}>{isSubmitting ? "保存中..." : "保存する"}</Text>

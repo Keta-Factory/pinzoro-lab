@@ -3,14 +3,19 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { BetTableStage } from "@/components/casino/BetTableStage";
 import { CASINO_THEME } from "@/components/casino/theme.data";
 import { PlayerRoleBadge } from "@/components/PlayerColorBadge";
-import type { ActiveRound } from "@/domain/games/activeRound";
+import type { LocalActiveRound } from "@/domain/games/activeRound";
 import type { BlackjackAction } from "@/domain/games/blackjack/roundState";
+import type {
+  OfflineChinchiroHand,
+  OfflineChinchiroRollOutcome,
+} from "@/domain/games/chinchiro/diceRules";
+import type { ChinchiroRendererMode } from "@/domain/games/chinchiro/diceSettings";
 import type { ChinchiroHandRateSetting } from "@/domain/games/chinchiro/gameSettings";
 import type { VitaFrequencyPreset } from "@/domain/games/chinchiro/gameSettings.data";
 import type { PresentationFrequency } from "@/domain/games/chinchiro/presentationFrequency.data";
 import type { Rng } from "@/domain/games/chinchiro/probability";
 import { formatChinchiroRollAttemptKey } from "@/domain/games/chinchiro/roundState";
-import type { ChinchiroHand, DiceRoll } from "@/domain/games/chinchiro/rules";
+import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 import {
   createChinchiroTurnBannerDescriptor,
   type TurnBannerConfirmedHand,
@@ -26,6 +31,7 @@ import { BlackjackTableView } from "@/features/games/blackjack/BlackjackTableVie
 import { ChinchiroConfirmedHandsStrip } from "@/features/games/chinchiro/ChinchiroConfirmedHandsStrip";
 import { buildChinchiroConfirmedChildHands } from "@/features/games/chinchiro/confirmedHands";
 import { PresentationFrequencySelector } from "@/features/games/chinchiro/PresentationFrequencySelector";
+import { DiceBowlRenderer } from "@/features/games/chinchiro/renderers/dice/DiceBowlRenderer";
 import { SlotMachineRenderer } from "@/features/games/chinchiro/renderers/slot/SlotMachineRenderer";
 import { BetPhaseProgressBar } from "@/features/session/BetPhaseProgressBar";
 import { EditConfirmedBetModal } from "@/features/session/EditConfirmedBetModal";
@@ -35,7 +41,7 @@ import type { LocalBetPhase, LocalRoundBlock } from "@/features/session/localSes
 
 type SessionParticipant = SessionState["participants"][number];
 
-function resolveChinchiroSlotMeta(activeRound: ActiveRound) {
+function resolveChinchiroSlotMeta(activeRound: LocalActiveRound) {
   if (activeRound.gameType !== "chinchiro" || activeRound.state.phase === "SETTLED") {
     return { remainingRolls: undefined, tableLabel: undefined };
   }
@@ -51,7 +57,7 @@ function LocalChinchiroTurnCard({
   activePlayer,
   confirmedChildHands,
 }: {
-  readonly activeRound: Extract<ActiveRound, { readonly gameType: "chinchiro" }>;
+  readonly activeRound: Extract<LocalActiveRound, { readonly gameType: "chinchiro" }>;
   readonly participants: readonly SessionParticipant[];
   readonly activePlayer: SessionParticipant | undefined;
   readonly confirmedChildHands: readonly TurnBannerConfirmedHand[];
@@ -114,7 +120,7 @@ function TurnStatusCard({
   pendingRejoinChoiceCount,
   onNextRound,
 }: {
-  readonly activeRound: ActiveRound;
+  readonly activeRound: LocalActiveRound;
   readonly participants: readonly SessionParticipant[];
   readonly activePlayer: SessionParticipant | undefined;
   readonly confirmedChildHands: readonly TurnBannerConfirmedHand[];
@@ -260,7 +266,7 @@ function resolveQuickStartShortage(
 }
 
 function resolveLocalChinchiroStageMeta(
-  activeRound: ActiveRound,
+  activeRound: LocalActiveRound,
   participants: readonly SessionParticipant[],
   activePlayer: SessionParticipant | undefined,
   roundCount: number,
@@ -397,6 +403,8 @@ export function ActiveGameStageSection({
   vitaTriggerRate,
   chinchiroRates,
   vitaFrequency,
+  chinchiroRendererMode = "slot",
+  shonbenRatePercent = 0,
   presentationFrequency,
   rejoinChoice,
   pendingRejoinChoiceCount,
@@ -415,7 +423,7 @@ export function ActiveGameStageSection({
 }: {
   readonly gameType: GameType;
   readonly betPhase: LocalBetPhase | null;
-  readonly activeRound: ActiveRound | null;
+  readonly activeRound: LocalActiveRound | null;
   readonly roundBlock: LocalRoundBlock | null;
   readonly participants: readonly SessionParticipant[];
   readonly activePlayer: SessionParticipant | undefined;
@@ -428,6 +436,8 @@ export function ActiveGameStageSection({
   readonly vitaTriggerRate: number;
   readonly chinchiroRates?: ChinchiroHandRateSetting;
   readonly vitaFrequency?: VitaFrequencyPreset;
+  readonly chinchiroRendererMode?: ChinchiroRendererMode;
+  readonly shonbenRatePercent?: number;
   readonly presentationFrequency: PresentationFrequency;
   readonly rejoinChoice: ReactNode;
   readonly pendingRejoinChoiceCount: number;
@@ -435,7 +445,7 @@ export function ActiveGameStageSection({
   readonly onConfirmBet: (childId: string, roundIndex: number, amount: number) => void;
   readonly onUpdateConfirmedBet: (childId: string, roundIndex: number, amount: number) => void;
   readonly onSkipBet: () => void;
-  readonly onApplyRoll: (dice: DiceRoll) => void;
+  readonly onApplyRoll: (dice: DiceRoll | OfflineChinchiroRollOutcome) => void;
   readonly onApplyBlackjackAction: (action: BlackjackAction) => void;
   readonly onChangePresentationFrequency: (frequency: PresentationFrequency) => void;
   readonly onNextRound: () => void;
@@ -476,6 +486,48 @@ export function ActiveGameStageSection({
   }
   const { remainingRolls, tableLabel, rollAttemptKey, confirmedChildHands, turnBanner } =
     resolveLocalChinchiroStageMeta(activeRound, participants, activePlayer, roundCount);
+  const chinchiroStage =
+    chinchiroRendererMode === "dice" ? (
+      <View style={styles.slotStageExpand}>
+        <DiceBowlRenderer
+          disabled={isSettled}
+          chinchiroRates={chinchiroRates}
+          shonbenRatePercent={shonbenRatePercent}
+          e2eSpinRng={e2eSpinRng}
+          rollAttemptKey={rollAttemptKey}
+          playerName={activePlayer?.displayName}
+          remainingRolls={remainingRolls}
+          tableLabel={tableLabel}
+          turnBanner={turnBanner}
+          onRollComplete={onApplyRoll}
+        />
+      </View>
+    ) : (
+      <>
+        <View style={styles.slotStageExpand}>
+          <SlotMachineRenderer
+            disabled={isSettled}
+            allowVita={allowVita}
+            vitaTriggerRate={vitaTriggerRate}
+            chinchiroRates={chinchiroRates}
+            vitaFrequency={vitaFrequency}
+            presentationFrequency={presentationFrequency}
+            e2eSpinRng={e2eSpinRng}
+            rollAttemptKey={rollAttemptKey}
+            playerName={activePlayer?.displayName}
+            remainingRolls={remainingRolls}
+            tableLabel={tableLabel}
+            turnBanner={turnBanner}
+            onRollComplete={onApplyRoll}
+          />
+        </View>
+        <PresentationFrequencySelector
+          compact
+          value={presentationFrequency}
+          onChange={onChangePresentationFrequency}
+        />
+      </>
+    );
 
   return (
     <>
@@ -492,30 +544,7 @@ export function ActiveGameStageSection({
       />
 
       {activeRound.gameType === "chinchiro" ? (
-        <>
-          <View style={styles.slotStageExpand}>
-            <SlotMachineRenderer
-              disabled={isSettled}
-              allowVita={allowVita}
-              vitaTriggerRate={vitaTriggerRate}
-              chinchiroRates={chinchiroRates}
-              vitaFrequency={vitaFrequency}
-              presentationFrequency={presentationFrequency}
-              e2eSpinRng={e2eSpinRng}
-              rollAttemptKey={rollAttemptKey}
-              playerName={activePlayer?.displayName}
-              remainingRolls={remainingRolls}
-              tableLabel={tableLabel}
-              turnBanner={turnBanner}
-              onRollComplete={onApplyRoll}
-            />
-          </View>
-          <PresentationFrequencySelector
-            compact
-            value={presentationFrequency}
-            onChange={onChangePresentationFrequency}
-          />
-        </>
+        chinchiroStage
       ) : (
         <BlackjackTableView
           round={activeRound.state}
@@ -546,7 +575,7 @@ export function MemberRosterSection({
   readonly activePlayerId: string | null;
   readonly isBetPhase: boolean;
   readonly childBetsMap: Readonly<Record<string, number>> | undefined;
-  readonly confirmedHandsMap?: Readonly<Record<string, ChinchiroHand>>;
+  readonly confirmedHandsMap?: Readonly<Record<string, OfflineChinchiroHand>>;
   readonly activeLineup: Pick<RoundLineup, "parentId" | "childIds"> | null;
   readonly shortageIds: readonly string[];
   readonly betMode: "custom" | "fixed";

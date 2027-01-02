@@ -1,0 +1,140 @@
+appId: com.ku74n1.pinzorolab
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: ".*(サロンへ入る|ENTER THE SALON).*"
+    timeout: 90000
+- tapOn:
+    text: "Pinzoro Lab スタート画面"
+    waitToSettleTimeoutMs: 3000
+- extendedWaitUntil:
+    visible: "VIP TABLE GAMES"
+    timeout: 60000
+- tapOn:
+    text: ".*Open debugger to view warnings.*"
+    point: "94%,50%"
+    optional: true
+    waitToSettleTimeoutMs: 2000
+- tapOn:
+    text: ".*1台回しテーブルを開く.*"
+    waitToSettleTimeoutMs: 3000
+- extendedWaitUntil:
+    visible: "テーブルセットアップ"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "お気軽モード"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    text: "お気軽モード"
+    waitToSettleTimeoutMs: 1000
+- scrollUntilVisible:
+    element: "サイコロ（丼）"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    text: "サイコロ（丼）"
+    waitToSettleTimeoutMs: 1000
+- takeScreenshot: 01-setup-dice-selected
+- scrollUntilVisible:
+    element: "役確率・サイコロ設定"
+    direction: DOWN
+    timeout: 15000
+- assertNotVisible: "演出頻度"
+- scrollUntilVisible:
+    element:
+      text: ".*テーブルを開く（お気軽チンチロ）.*"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    text: ".*テーブルを開く（お気軽チンチロ）.*"
+    waitToSettleTimeoutMs: 3000
+- extendedWaitUntil:
+    visible:
+      text: "NEXT PLAYER .*PLAYER 1。.*TAP TO (START|CONFIRM)"
+      enabled: true
+    timeout: 20000
+- takeScreenshot: 02-turn-cutin
+- tapOn:
+    text: "NEXT PLAYER .*PLAYER 1。.*TAP TO (START|CONFIRM)"
+    enabled: true
+    point: "50%,50%"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: "サイコロを3つ同時に振る"
+      enabled: true
+    timeout: 10000
+- takeScreenshot: 03-ready-to-throw
+- tapOn:
+    text: "サイコロを3つ同時に振る"
+    enabled: true
+    retryTapIfNoChange: false
+    waitToSettleTimeoutMs: 100
+- extendedWaitUntil:
+    visible:
+      text: "NEXT PLAYER .*PLAYER 2。.*TAP TO (START|CONFIRM)"
+      enabled: true
+    timeout: 15000
+- takeScreenshot: 04-next-turn-cutin
+- tapOn:
+    text: "NEXT PLAYER .*PLAYER 2。.*TAP TO (START|CONFIRM)"
+    enabled: true
+    point: "50%,50%"
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: "chinchiro-settings-entry"
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: "chinchiro-settings-entry"
+    waitToSettleTimeoutMs: 1000
+- swipe:
+    start: "50%,70%"
+    end: "50%,25%"
+    duration: 600
+    waitToSettleTimeoutMs: 1000
+- tapOn:
+    text: "ションベンの発生確率"
+    point: "99%,50%"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "chinchiro-shonben-input"
+    text: "100"
+- takeScreenshot: 05-shonben-rate-100
+- tapOn:
+    id: "chinchiro-settings-save"
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    notVisible:
+      id: "chinchiro-settings-save"
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      text: "サイコロを3つ同時に振る"
+      enabled: true
+    timeout: 10000
+- tapOn:
+    text: "サイコロを3つ同時に振る"
+    enabled: true
+    retryTapIfNoChange: false
+    waitToSettleTimeoutMs: 100
+- extendedWaitUntil:
+    visible:
+      text: "NEXT PLAYER .*TAP TO (START|CONFIRM)"
+      enabled: true
+    timeout: 15000
+- takeScreenshot: 06-after-shonben-turn-cutin
+- tapOn:
+    text: "NEXT PLAYER .*TAP TO (START|CONFIRM)"
+    enabled: true
+    point: "50%,50%"
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element: ".*ションベン.*"
+    direction: DOWN
+    timeout: 10000
+- takeScreenshot: 07-shonben-lost-label
+- assertNotVisible: "表示エラーが発生しました"

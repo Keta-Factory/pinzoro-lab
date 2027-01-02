@@ -5,6 +5,7 @@ import {
   createCasualChinchiroMatch,
   restartCasualChinchiroMatch,
 } from "@/domain/games/chinchiro/casualRules";
+import type { OfflineChinchiroRollOutcome } from "@/domain/games/chinchiro/diceRules";
 import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 import type { GameType } from "@/domain/session/session";
 
@@ -28,7 +29,7 @@ export function createCasualMatchFromNames(playerNames: readonly string[]): Casu
 
 export function reduceCasualRoll(
   casualMatch: CasualChinchiroState,
-  dice: DiceRoll,
+  dice: DiceRoll | OfflineChinchiroRollOutcome,
 ): CasualChinchiroState {
   if (casualMatch.stage.phase === "FINISHED") {
     return casualMatch;

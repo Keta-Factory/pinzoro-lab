@@ -4,6 +4,10 @@ import { ChipStackView } from "@/components/ChipStackView";
 import { CASINO_THEME } from "@/components/casino/theme.data";
 import { GAME_CATALOG, getGameCatalogEntry } from "@/domain/games/catalog.data";
 import type { ChinchiroPlayMode } from "@/domain/games/chinchiro/casualRules";
+import type {
+  ChinchiroRendererMode,
+  OfflineChinchiroDiceSettings,
+} from "@/domain/games/chinchiro/diceSettings";
 import {
   type ChinchiroMatchSettings,
   DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
@@ -21,6 +25,7 @@ import type { GameType } from "@/domain/session/session";
 import { PresentationFrequencySelector } from "@/features/games/chinchiro/PresentationFrequencySelector";
 import { ChinchiroSettingsEntryButton } from "@/features/session/ChinchiroSettingsEntryButton";
 import { ChinchiroSettingsModal } from "@/features/session/ChinchiroSettingsModal";
+import { extractLocalDiceSettings } from "@/features/session/localChinchiroSettings";
 import type { LocalSessionConfig } from "@/features/session/localSessionReducer";
 
 const INITIAL_CHIP_OPTIONS = [500, 1000, 2000, 5000] as const;
@@ -80,6 +85,109 @@ function ChinchiroPlayModeSection({
   );
 }
 
+function ChinchiroRendererModeSection({
+  rendererMode,
+  onChange,
+}: {
+  readonly rendererMode: ChinchiroRendererMode;
+  readonly onChange: (mode: ChinchiroRendererMode) => void;
+}) {
+  const isDice = rendererMode === "dice";
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>チンチロの画面</Text>
+      <View style={styles.optionRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: !isDice }}
+          onPress={() => onChange("slot")}
+          style={[styles.optionPill, !isDice && styles.optionPillSelected]}
+        >
+          <Text style={[styles.optionText, !isDice && styles.optionTextSelected]}>スロット</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: isDice }}
+          onPress={() => onChange("dice")}
+          style={[styles.optionPill, isDice && styles.optionPillSelected]}
+        >
+          <Text style={[styles.optionText, isDice && styles.optionTextSelected]}>
+            サイコロ（丼）
+          </Text>
+        </Pressable>
+      </View>
+      <Text style={styles.helperText}>
+        {isDice
+          ? "3つのサイコロを一度に丼へ振ります（こぼれるとションベンで負け・ビタ押しなし）"
+          : "3つのリールを1つずつ止める演出スロット（既定）"}
+      </Text>
+    </View>
+  );
+}
+
+function ChinchiroSetupOptionsSection({
+  chinchiroSettings,
+  diceSettings,
+  presentationFrequency,
+  rateSummaryText,
+  settingsWarningLevel,
+  warningBorderColor,
+  onChangePresentationFrequency,
+  onOpenSettings,
+}: {
+  readonly chinchiroSettings: ChinchiroMatchSettings;
+  readonly diceSettings: OfflineChinchiroDiceSettings;
+  readonly presentationFrequency: PresentationFrequency;
+  readonly rateSummaryText: string;
+  readonly settingsWarningLevel: ReturnType<typeof getMaxHandRateWarningLevel>;
+  readonly warningBorderColor: string;
+  readonly onChangePresentationFrequency: (frequency: PresentationFrequency) => void;
+  readonly onOpenSettings: () => void;
+}) {
+  const isDiceRenderer = diceSettings.rendererMode === "dice";
+  return (
+    <>
+      {!isDiceRenderer && (
+        <View style={styles.section}>
+          <PresentationFrequencySelector
+            value={presentationFrequency}
+            onChange={onChangePresentationFrequency}
+          />
+        </View>
+      )}
+
+      <View
+        style={[
+          styles.section,
+          settingsWarningLevel !== "normal" && { borderColor: warningBorderColor },
+        ]}
+      >
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>
+            {isDiceRenderer ? "役確率・サイコロ設定" : "役確率・ビタ押し設定"}
+          </Text>
+          <ChinchiroSettingsEntryButton
+            warningLevel={settingsWarningLevel}
+            label="設定を開く"
+            onPress={onOpenSettings}
+          />
+        </View>
+        <Text style={styles.helperText}>{rateSummaryText}</Text>
+        {isDiceRenderer ? (
+          <Text style={styles.helperText}>
+            ションベン：{formatRatePercent(diceSettings.shonbenRatePercent)}%（ビタ押しなし）
+          </Text>
+        ) : (
+          <Text style={styles.helperText}>
+            ビタ押し：{VITA_FREQUENCY_META[chinchiroSettings.vitaFrequency].label}（
+            {VITA_FREQUENCY_META[chinchiroSettings.vitaFrequency].description}）
+          </Text>
+        )}
+      </View>
+    </>
+  );
+}
+
 export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFormProps) {
   const [nextId, setNextId] = useState(4);
   const [players, setPlayers] = useState<PlayerDraft[]>([
@@ -102,6 +210,9 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
     handRates: defaultConfig.chinchiroRates ?? DEFAULT_CHINCHIRO_HAND_RATE_SETTING,
     vitaFrequency: resolveVitaFrequency(defaultConfig.allowVita, defaultConfig.vitaFrequency),
   }));
+  const [diceSettings, setDiceSettings] = useState<OfflineChinchiroDiceSettings>(() =>
+    extractLocalDiceSettings(defaultConfig),
+  );
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
 
   const isCasualChinchiro = gameType === "chinchiro" && chinchiroPlayMode === "casual";
@@ -137,6 +248,8 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
         presentationFrequency,
         chinchiroRates: chinchiroSettings.handRates,
         vitaFrequency: chinchiroSettings.vitaFrequency,
+        chinchiroRendererMode: diceSettings.rendererMode,
+        shonbenRatePercent: diceSettings.shonbenRatePercent,
       },
     );
   };
@@ -184,7 +297,13 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
       </View>
 
       {gameType === "chinchiro" && (
-        <ChinchiroPlayModeSection isCasual={isCasualChinchiro} onChange={setChinchiroPlayMode} />
+        <>
+          <ChinchiroPlayModeSection isCasual={isCasualChinchiro} onChange={setChinchiroPlayMode} />
+          <ChinchiroRendererModeSection
+            rendererMode={diceSettings.rendererMode}
+            onChange={(mode) => setDiceSettings((prev) => ({ ...prev, rendererMode: mode }))}
+          />
+        </>
       )}
 
       <View style={styles.section}>
@@ -270,37 +389,16 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
       )}
 
       {gameType === "chinchiro" && (
-        <>
-          <View style={styles.section}>
-            <PresentationFrequencySelector
-              value={presentationFrequency}
-              onChange={setPresentationFrequency}
-            />
-          </View>
-
-          <View
-            style={[
-              styles.section,
-              settingsWarningLevel !== "normal" && {
-                borderColor: settingsWarningMeta.borderColor,
-              },
-            ]}
-          >
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>役確率・ビタ押し設定</Text>
-              <ChinchiroSettingsEntryButton
-                warningLevel={settingsWarningLevel}
-                label="設定を開く"
-                onPress={() => setSettingsModalOpen(true)}
-              />
-            </View>
-            <Text style={styles.helperText}>{rateSummaryText}</Text>
-            <Text style={styles.helperText}>
-              ビタ押し：{VITA_FREQUENCY_META[chinchiroSettings.vitaFrequency].label}（
-              {VITA_FREQUENCY_META[chinchiroSettings.vitaFrequency].description}）
-            </Text>
-          </View>
-        </>
+        <ChinchiroSetupOptionsSection
+          chinchiroSettings={chinchiroSettings}
+          diceSettings={diceSettings}
+          presentationFrequency={presentationFrequency}
+          rateSummaryText={rateSummaryText}
+          settingsWarningLevel={settingsWarningLevel}
+          warningBorderColor={settingsWarningMeta.borderColor}
+          onChangePresentationFrequency={setPresentationFrequency}
+          onOpenSettings={() => setSettingsModalOpen(true)}
+        />
       )}
 
       <Pressable
@@ -317,11 +415,15 @@ export function LocalSetupForm({ defaultConfig, onStart, onBack }: LocalSetupFor
       <ChinchiroSettingsModal
         visible={settingsModalOpen}
         savedSettings={chinchiroSettings}
+        savedDiceSettings={diceSettings}
         showVitaControl
         timingPhase={isCasualChinchiro ? "casual_before_start" : "before_start"}
         applyFromRoundNo={1}
-        onSave={(next) => {
+        onSave={(next, nextDice) => {
           setChinchiroSettings(next);
+          if (nextDice !== undefined) {
+            setDiceSettings(nextDice);
+          }
           return true;
         }}
         onClose={() => setSettingsModalOpen(false)}
