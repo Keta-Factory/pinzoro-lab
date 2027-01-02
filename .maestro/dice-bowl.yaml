@@ -97,9 +97,12 @@ appId: com.ku74n1.pinzorolab
     direction: DOWN
     timeout: 15000
 - tapOn:
+    text: "ションベンの発生確率"
+    point: "99%,50%"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
     id: "chinchiro-shonben-input"
-- eraseText: 6
-- inputText: "100"
+    text: "100"
 - takeScreenshot: 05-shonben-rate-100
 - tapOn:
     id: "chinchiro-settings-save"
