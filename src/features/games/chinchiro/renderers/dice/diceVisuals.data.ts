@@ -2,11 +2,11 @@ import type { DicePose, SpillDirection } from "@/domain/games/chinchiro/diceMoti
 
 export interface DiceStagePalette {
   readonly backdropStops: readonly [string, string, string];
-  readonly arenaStops: readonly [string, string, string];
-  readonly tableTopStops: readonly [string, string];
-  readonly tableEdgeColor: string;
-  readonly bowlOuterStops: readonly [string, string, string, string];
-  readonly bowlInnerStops: readonly [string, string, string];
+  readonly tableStops: readonly [string, string, string];
+  readonly tableInnerBorder: string;
+  readonly bowlRimOuterStops: readonly [string, string, string, string];
+  readonly bowlInnerStops: readonly [string, string, string, string];
+  readonly bowlFloorRing: string;
   readonly bowlBandVermilion: string;
   readonly bowlBandIndigo: string;
   readonly bowlRimGold: string;
@@ -14,16 +14,15 @@ export interface DiceStagePalette {
   readonly shonbenAccent: string;
   readonly shonbenGlow: string;
   readonly goldAccent: string;
-  readonly goldLight: string;
 }
 
 export const DICE_STAGE_PALETTE: DiceStagePalette = {
   backdropStops: ["#310815", "#18040b", "#090205"],
-  arenaStops: ["#210a12", "#14060b", "#0b0306"],
-  tableTopStops: ["#3b1721", "#1d0a10"],
-  tableEdgeColor: "#5c2b36",
-  bowlOuterStops: ["#fffcf5", "#efe4cf", "#d6c3a5", "#a99374"],
-  bowlInnerStops: ["#c9b99f", "#ebe0cc", "#fffbf2"],
+  tableStops: ["#431924", "#280d15", "#13050a"],
+  tableInnerBorder: "#6a3340",
+  bowlRimOuterStops: ["#fffef9", "#f2e7d3", "#d8c5a7", "#b59f7e"],
+  bowlInnerStops: ["#fffdf6", "#f4ebda", "#dfd0b6", "#b69f7f"],
+  bowlFloorRing: "#203a5e",
   bowlBandVermilion: "#c4243b",
   bowlBandIndigo: "#203a5e",
   bowlRimGold: "#e7ba66",
@@ -31,7 +30,6 @@ export const DICE_STAGE_PALETTE: DiceStagePalette = {
   shonbenAccent: "#ff4d6d",
   shonbenGlow: "#ff2a55",
   goldAccent: "#f6d395",
-  goldLight: "#fff3cc",
 };
 
 export interface DiceStageDynamicDrawState {
