@@ -48,6 +48,7 @@ import {
   playVitaMissHaptic,
 } from "@/infrastructure/device/haptics";
 
+const RESULT_HOLD_MS = 1100;
 const DICE_ASPECT_RATIO = DICE_CANVAS_WIDTH / DICE_CANVAS_HEIGHT;
 
 type OfflineChinchiroRollCompleteHandler =
@@ -95,6 +96,11 @@ export function DiceBowlRenderer({
   const [phase, setPhase] = useState<DiceRendererUiPhase>("idle");
   const [settledResult, setSettledResult] = useState<OfflineDiceRollResult | null>(null);
   const [cutinKey, setCutinKey] = useState(0);
+  const [isHoldingResult, setIsHoldingResult] = useState(false);
+  const [thrownTurn, setThrownTurn] = useState<{
+    readonly turnKey: string | undefined;
+    readonly topPill: ReturnType<typeof resolveSlotTopPillMeta>;
+  } | null>(null);
 
   const phaseRef = useRef<DiceRendererUiPhase>(phase);
   const disabledRef = useRef(disabled);
@@ -125,6 +131,7 @@ export function DiceBowlRenderer({
     phaseRef.current = "idle";
     setPhase("idle");
     setSettledResult(null);
+    setIsHoldingResult(false);
     stageMotion.resetToIdleOnUI();
   }, [clearPendingHaptics, clearScheduledTimers, stageMotion]);
 
@@ -147,7 +154,7 @@ export function DiceBowlRenderer({
 
   const turnBannerCtrl = useTurnChangeBanner({
     descriptor: turnBanner,
-    isPresentationBusy: isAnimating,
+    isPresentationBusy: isAnimating || isHoldingResult,
     onBannerShown: handleTurnBannerShown,
   });
   const turnBannerOverlay = resolveEffectiveTurnBannerOverlay({
@@ -155,7 +162,7 @@ export function DiceBowlRenderer({
     turnBannerGuideText: undefined,
     turnBannerWaitingForOthers: undefined,
     turnBannerWaitingGuideText: undefined,
-    isPresentationBusy: isAnimating,
+    isPresentationBusy: isAnimating || isHoldingResult,
     ctrl: turnBannerCtrl,
   });
 
@@ -182,6 +189,16 @@ export function DiceBowlRenderer({
       clearScheduledTimers();
     };
   }, [clearScheduledTimers]);
+
+  const topPill = useMemo(
+    () => resolveSlotTopPillMeta(turnBanner, playerName, remainingRolls, tableLabel),
+    [playerName, remainingRolls, tableLabel, turnBanner],
+  );
+  const turnKey = turnBanner?.turnKey;
+  const displayedTopPill =
+    phase !== "idle" && thrownTurn !== null && thrownTurn.turnKey !== turnKey
+      ? thrownTurn.topPill
+      : topPill;
 
   const scheduleTimer = useCallback((fn: () => void, delayMs: number) => {
     const timer = setTimeout(fn, Math.max(0, delayMs));
@@ -239,6 +256,8 @@ export function DiceBowlRenderer({
     phaseRef.current = "throw_cutin";
     setPhase("throw_cutin");
     setSettledResult(null);
+    setIsHoldingResult(false);
+    setThrownTurn({ turnKey, topPill });
     setCutinKey((prev) => prev + 1);
     stageMotion.startAnimationOnUI(plan, rollResult.hand.kind === "PINZORO");
 
@@ -299,6 +318,11 @@ export function DiceBowlRenderer({
       phaseRef.current = "settled";
       setPhase("settled");
       setSettledResult(rollResult);
+      setIsHoldingResult(true);
+      scheduleTimer(() => {
+        if (!isMounted() || throwSeqRef.current !== seq) return;
+        setIsHoldingResult(false);
+      }, RESULT_HOLD_MS);
       playSettledFeedback(rollResult);
       announceDiceResultForIos(formatDiceFinalAnnouncement(rollResult, hideMultipliers));
     }, plan.milestones.settleMs);
@@ -317,6 +341,8 @@ export function DiceBowlRenderer({
     scheduleTimer,
     shonbenRatePercent,
     stageMotion,
+    topPill,
+    turnKey,
   ]);
 
   const handleStageLayout = useCallback((event: LayoutChangeEvent) => {
@@ -324,10 +350,6 @@ export function DiceBowlRenderer({
     if (measured > 0) setStageWidth(measured);
   }, []);
 
-  const topPill = useMemo(
-    () => resolveSlotTopPillMeta(turnBanner, playerName, remainingRolls, tableLabel),
-    [playerName, remainingRolls, tableLabel, turnBanner],
-  );
   const bannerModel = useMemo(
     () =>
       formatDiceStageBanner({
@@ -371,13 +393,13 @@ export function DiceBowlRenderer({
 
       <SlotTopPillOverlay
         canvasScale={canvasScale}
-        isParent={topPill.isParent}
+        isParent={displayedTopPill.isParent}
         isVitaPresentationActive={false}
-        playerColor={topPill.playerColor}
+        playerColor={displayedTopPill.playerColor}
         rect={DICE_STAGE_LAYOUT.topPill}
-        role={topPill.role}
-        roleLabel={topPill.roleLabel}
-        text={topPill.text}
+        role={displayedTopPill.role}
+        roleLabel={displayedTopPill.roleLabel}
+        text={displayedTopPill.text}
       />
 
       <DiceBowlStageOverlay
