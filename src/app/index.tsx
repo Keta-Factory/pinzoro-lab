@@ -54,6 +54,14 @@ export default function HomeScreen() {
 
             <Pressable
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
+              onPress={() => router.push("/werewolf")}
+            >
+              <Text style={styles.secondaryButtonText}>人狼で遊ぶ（対面1台回し）</Text>
+              <Text style={styles.secondaryButtonSub}>4〜12人・司会なし・通信なしで即開始</Text>
+            </Pressable>
+
+            <Pressable
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
               onPress={() => router.push("/online")}
             >
               <Text style={styles.secondaryButtonText}>オンラインルームで遊ぶ</Text>
