@@ -1,4 +1,10 @@
-import { type ChinchiroHand, type DiceRoll, evaluateHand } from "@/domain/games/chinchiro/rules";
+import {
+  evaluateOfflineHand,
+  normalizeOfflineRollOutcome,
+  type OfflineChinchiroHand,
+  type OfflineChinchiroRollOutcome,
+} from "@/domain/games/chinchiro/diceRules";
+import type { DiceRoll } from "@/domain/games/chinchiro/rules";
 
 export type ChinchiroPlayMode = "standard" | "casual";
 
@@ -11,7 +17,7 @@ export interface CasualPlayer {
 interface CasualRollRecord {
   readonly playerId: string;
   readonly dice: DiceRoll;
-  readonly hand: ChinchiroHand;
+  readonly hand: OfflineChinchiroHand;
   readonly duelRank: number;
 }
 
@@ -21,28 +27,29 @@ export type CasualParticipantOutcome =
       readonly status: "escaped";
       readonly escapeOrder: number;
       readonly dice: DiceRoll;
-      readonly hand: ChinchiroHand;
+      readonly hand: OfflineChinchiroHand;
     }
   | {
       readonly status: "lost";
-      readonly reason: "hifumi" | "duel";
+      readonly reason: "hifumi" | "shonben" | "duel";
       readonly lossOrder: number;
       readonly dice: DiceRoll;
-      readonly hand: ChinchiroHand;
+      readonly hand: OfflineChinchiroHand;
     }
   | {
       readonly status: "final_winner";
       readonly dice: DiceRoll;
-      readonly hand: ChinchiroHand;
+      readonly hand: OfflineChinchiroHand;
     };
 
 interface CasualLastActionSummary {
   readonly playerId: string;
   readonly dice: DiceRoll;
-  readonly hand: ChinchiroHand;
+  readonly hand: OfflineChinchiroHand;
   readonly outcome:
     | "escaped"
     | "lost_hifumi"
+    | "lost_shonben"
     | "continue"
     | "duel_first_rolled"
     | "duel_draw"
@@ -94,7 +101,7 @@ export interface CasualStandingEntry {
   readonly outcome: Exclude<CasualParticipantOutcome, { readonly status: "active" }>;
 }
 
-export function getCasualDuelRank(hand: ChinchiroHand): number {
+export function getCasualDuelRank(hand: OfflineChinchiroHand): number {
   switch (hand.kind) {
     case "PINZORO":
       return 100;
@@ -106,6 +113,8 @@ export function getCasualDuelRank(hand: ChinchiroHand): number {
       return 0;
     case "HIFUMI":
       return -10;
+    case "SHONBEN":
+      return -20;
   }
 }
 
@@ -207,10 +216,11 @@ export function createCasualChinchiroMatch(
 function applyEliminationRoll(
   state: CasualChinchiroState,
   stage: Extract<CasualPhaseState, { readonly phase: "ELIMINATION" }>,
-  dice: DiceRoll,
+  rollOutcome: OfflineChinchiroRollOutcome,
 ): CasualChinchiroState {
   const actorId = stage.activePlayerId;
-  const hand = evaluateHand(dice);
+  const { dice } = rollOutcome;
+  const hand = evaluateOfflineHand(rollOutcome);
   let nextOutcomes = state.outcomes;
   let nextEscapedIds = state.escapedIds;
   let nextLostIds = state.lostIds;
@@ -232,6 +242,14 @@ function applyEliminationRoll(
     };
     nextLostIds = [...state.lostIds, actorId];
     lastAction = { playerId: actorId, dice, hand, outcome: "lost_hifumi" };
+  } else if (hand.kind === "SHONBEN") {
+    const lossOrder = state.lostIds.length + 1;
+    nextOutcomes = {
+      ...state.outcomes,
+      [actorId]: { status: "lost", reason: "shonben", lossOrder, dice, hand },
+    };
+    nextLostIds = [...state.lostIds, actorId];
+    lastAction = { playerId: actorId, dice, hand, outcome: "lost_shonben" };
   } else {
     lastAction = { playerId: actorId, dice, hand, outcome: "continue" };
   }
@@ -273,9 +291,10 @@ function applyEliminationRoll(
 function applyFinalDuelRoll(
   state: CasualChinchiroState,
   stage: Extract<CasualPhaseState, { readonly phase: "FINAL_DUEL" }>,
-  dice: DiceRoll,
+  rollOutcome: OfflineChinchiroRollOutcome,
 ): CasualChinchiroState {
-  const hand = evaluateHand(dice);
+  const { dice } = rollOutcome;
+  const hand = evaluateOfflineHand(rollOutcome);
   const duelRank = getCasualDuelRank(hand);
 
   if (stage.firstRoll === null) {
@@ -377,15 +396,16 @@ function applyFinalDuelRoll(
 
 export function applyRollToCasualMatch(
   state: CasualChinchiroState,
-  dice: DiceRoll,
+  input: DiceRoll | OfflineChinchiroRollOutcome,
 ): CasualChinchiroState {
   if (state.stage.phase === "FINISHED") {
     throw new Error("決着済みのお気軽チンチロにはロールできません");
   }
+  const rollOutcome = normalizeOfflineRollOutcome(input);
   if (state.stage.phase === "ELIMINATION") {
-    return applyEliminationRoll(state, state.stage, dice);
+    return applyEliminationRoll(state, state.stage, rollOutcome);
   }
-  return applyFinalDuelRoll(state, state.stage, dice);
+  return applyFinalDuelRoll(state, state.stage, rollOutcome);
 }
 
 export function restartCasualChinchiroMatch(state: CasualChinchiroState): CasualChinchiroState {

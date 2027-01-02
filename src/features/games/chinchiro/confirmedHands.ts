@@ -1,5 +1,7 @@
-import type { ChinchiroRoundState } from "@/domain/games/chinchiro/roundState";
-import type { ChinchiroHand } from "@/domain/games/chinchiro/rules";
+import type {
+  OfflineChinchiroHand,
+  OfflineChinchiroRoundState,
+} from "@/domain/games/chinchiro/diceRules";
 import type { TurnBannerConfirmedHand } from "@/domain/games/chinchiro/turnBanner";
 import { formatHandLabel, getHandAccentColor } from "@/features/games/chinchiro/handLabel";
 
@@ -10,7 +12,7 @@ interface NamedParticipant {
 
 export function buildChinchiroConfirmedChildHands(input: {
   readonly childIds: readonly string[];
-  readonly childHands: Readonly<Record<string, ChinchiroHand>>;
+  readonly childHands: Readonly<Record<string, OfflineChinchiroHand>>;
   readonly participants: readonly NamedParticipant[];
 }): readonly TurnBannerConfirmedHand[] {
   const nameById = new Map(
@@ -30,9 +32,12 @@ export function buildChinchiroConfirmedChildHands(input: {
   return entries;
 }
 
-export function buildChinchiroConfirmedHandsMap(
-  state: Pick<ChinchiroRoundState, "parentId" | "parentHand" | "childHands">,
-): Readonly<Record<string, ChinchiroHand>> {
+export function buildChinchiroConfirmedHandsMap<THand extends OfflineChinchiroHand>(
+  state: Pick<OfflineChinchiroRoundState, "parentId"> & {
+    readonly parentHand: THand | null;
+    readonly childHands: Readonly<Record<string, THand>>;
+  },
+): Readonly<Record<string, THand>> {
   if (state.parentHand === null) {
     return state.childHands;
   }

@@ -1,6 +1,6 @@
-import type { ChinchiroHand } from "@/domain/games/chinchiro/rules";
+import type { OfflineChinchiroHand } from "@/domain/games/chinchiro/diceRules";
 
-export function formatHandLabel(hand: ChinchiroHand): string {
+export function formatHandLabel(hand: OfflineChinchiroHand): string {
   switch (hand.kind) {
     case "PINZORO":
       return "ピンゾロ（5倍）";
@@ -14,10 +14,12 @@ export function formatHandLabel(hand: ChinchiroHand): string {
       return "目なし";
     case "HIFUMI":
       return "ヒフミ（2倍払い）";
+    case "SHONBEN":
+      return "ションベン";
   }
 }
 
-export function formatCasualHandLabel(hand: ChinchiroHand): string {
+export function formatCasualHandLabel(hand: OfflineChinchiroHand): string {
   switch (hand.kind) {
     case "PINZORO":
       return "ピンゾロ";
@@ -31,10 +33,12 @@ export function formatCasualHandLabel(hand: ChinchiroHand): string {
       return "目なし";
     case "HIFUMI":
       return "ヒフミ";
+    case "SHONBEN":
+      return "ションベン";
   }
 }
 
-export function getHandAccentColor(hand: ChinchiroHand): string {
+export function getHandAccentColor(hand: OfflineChinchiroHand): string {
   switch (hand.kind) {
     case "PINZORO":
       return "#FACC15";
@@ -48,5 +52,7 @@ export function getHandAccentColor(hand: ChinchiroHand): string {
       return "#9CA3AF";
     case "HIFUMI":
       return "#F87171";
+    case "SHONBEN":
+      return "#FB7185";
   }
 }

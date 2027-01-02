@@ -9,6 +9,7 @@ import {
   getCasualTurnPlayerId,
   restartCasualChinchiroMatch,
 } from "@/domain/games/chinchiro/casualRules";
+import { type OfflineChinchiroRollOutcome, SHONBEN_HAND } from "@/domain/games/chinchiro/diceRules";
 import { type DiceRoll, evaluateHand } from "@/domain/games/chinchiro/rules";
 
 function makePlayers(count: number): CasualPlayer[] {
@@ -400,6 +401,88 @@ describe("casualRules", () => {
       finished = applyRollToCasualMatch(finished, PINZORO);
       finished = applyRollToCasualMatch(finished, MENASHI);
       expect(() => applyRollToCasualMatch(finished, PINZORO)).toThrow();
+    });
+  });
+
+  describe("ションベン対応（勝ち抜け即負け・最終対決最下位・引き分け再戦）", () => {
+    const SHONBEN_OUTCOME: OfflineChinchiroRollOutcome = {
+      kind: "shonben",
+      spilledDieIndex: 0,
+      dice: [2, 3, 5],
+    };
+
+    it("勝ち抜け中のションベンはヒフミと区別されたreason:shonbenで即負け観戦になり残り2名で最終対決へ進む", () => {
+      let state = createCasualChinchiroMatch(makePlayers(4));
+
+      state = applyRollToCasualMatch(state, SHONBEN_OUTCOME);
+      expect(state.outcomes.p1).toMatchObject({
+        status: "lost",
+        reason: "shonben",
+        lossOrder: 1,
+        hand: SHONBEN_HAND,
+      });
+      expect(state.lastAction?.outcome).toBe("lost_shonben");
+      expect(state.lostIds).toEqual(["p1"]);
+      expect(state.stage).toEqual({ phase: "ELIMINATION", activePlayerId: "p2" });
+
+      state = applyRollToCasualMatch(state, HIFUMI);
+      expect(state.outcomes.p2).toMatchObject({
+        status: "lost",
+        reason: "hifumi",
+        lossOrder: 2,
+      });
+      expect(state.lastAction?.outcome).toBe("lost_hifumi");
+      expect(state.stage).toEqual({
+        phase: "FINAL_DUEL",
+        firstPlayerId: "p3",
+        secondPlayerId: "p4",
+        duelRoundNo: 1,
+        firstRoll: null,
+        lastDraw: null,
+      });
+    });
+
+    it("最終対決ではションベンがヒフミより下の最下位で負け、両者ションベンなら引き分けで再戦になる", () => {
+      expect(getCasualDuelRank(SHONBEN_HAND)).toBe(-20);
+      expect(getCasualDuelRank(SHONBEN_HAND)).toBeLessThan(getCasualDuelRank(evaluateHand(HIFUMI)));
+
+      let drawThenFinish = createCasualChinchiroMatch(makePlayers(2));
+      drawThenFinish = applyRollToCasualMatch(drawThenFinish, SHONBEN_OUTCOME);
+      drawThenFinish = applyRollToCasualMatch(drawThenFinish, SHONBEN_OUTCOME);
+      expect(drawThenFinish.stage.phase).toBe("FINAL_DUEL");
+      if (drawThenFinish.stage.phase === "FINAL_DUEL") {
+        expect(drawThenFinish.stage.duelRoundNo).toBe(2);
+        expect(drawThenFinish.stage.firstRoll).toBeNull();
+        expect(drawThenFinish.stage.lastDraw?.firstRoll.hand).toEqual(SHONBEN_HAND);
+        expect(drawThenFinish.stage.lastDraw?.secondRoll.hand).toEqual(SHONBEN_HAND);
+      }
+
+      drawThenFinish = applyRollToCasualMatch(drawThenFinish, HIFUMI);
+      drawThenFinish = applyRollToCasualMatch(drawThenFinish, SHONBEN_OUTCOME);
+      expect(drawThenFinish.stage.phase).toBe("FINISHED");
+      if (drawThenFinish.stage.phase === "FINISHED") {
+        expect(drawThenFinish.stage.finalWinnerId).toBe("p1");
+        expect(drawThenFinish.stage.finalLoserId).toBe("p2");
+        expect(drawThenFinish.stage.winningRoll.hand.kind).toBe("HIFUMI");
+        expect(drawThenFinish.stage.losingRoll.hand).toEqual(SHONBEN_HAND);
+      }
+
+      const standings = buildCasualStandings(drawThenFinish);
+      expect(standings.map((entry) => entry.player.id)).toEqual(["p1", "p2"]);
+
+      let shonbenFirst = createCasualChinchiroMatch(makePlayers(2));
+      shonbenFirst = applyRollToCasualMatch(shonbenFirst, SHONBEN_OUTCOME);
+      expect(shonbenFirst.stage.phase).toBe("FINAL_DUEL");
+      expect(getCasualTurnPlayerId(shonbenFirst)).toBe("p2");
+
+      shonbenFirst = applyRollToCasualMatch(shonbenFirst, HIFUMI);
+      expect(shonbenFirst.stage.phase).toBe("FINISHED");
+      if (shonbenFirst.stage.phase === "FINISHED") {
+        expect(shonbenFirst.stage.finalWinnerId).toBe("p2");
+        expect(shonbenFirst.stage.finalLoserId).toBe("p1");
+        expect(shonbenFirst.stage.winningRoll.hand.kind).toBe("HIFUMI");
+        expect(shonbenFirst.stage.losingRoll.hand).toEqual(SHONBEN_HAND);
+      }
     });
   });
 });

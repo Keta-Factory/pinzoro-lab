@@ -44,6 +44,12 @@ function resolveEscapeBadgeColors(escapeOrder: number): {
   };
 }
 
+function formatCasualLossBadgeLabel(reason: "hifumi" | "shonben" | "duel"): string {
+  if (reason === "hifumi") return "負け（ヒフミ）";
+  if (reason === "shonben") return "負け（ションベン）";
+  return "負け";
+}
+
 export function CasualStandingBadge({
   outcome,
 }: {
@@ -72,7 +78,7 @@ export function CasualStandingBadge({
   }
   return (
     <Text style={[styles.badgeBase, styles.loseBadge]}>
-      {outcome.reason === "hifumi" ? "負け（ヒフミ）" : "負け"}
+      {formatCasualLossBadgeLabel(outcome.reason)}
     </Text>
   );
 }

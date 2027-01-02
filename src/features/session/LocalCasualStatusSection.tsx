@@ -24,6 +24,8 @@ function formatLastActionNotice(casualMatch: CasualChinchiroState): string | nul
       return `${actorName} が「${handText}」で ${lastAction.escapeOrder ?? 1}抜け（観戦へ）`;
     case "lost_hifumi":
       return `${actorName} が「ヒフミ」で即負け（観戦へ）`;
+    case "lost_shonben":
+      return `${actorName} が「ションベン」で即負け（観戦へ）`;
     case "continue":
       return `${actorName} は「${handText}」（続行）`;
     case "duel_first_rolled":
