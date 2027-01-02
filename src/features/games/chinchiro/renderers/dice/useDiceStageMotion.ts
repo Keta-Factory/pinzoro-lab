@@ -19,16 +19,11 @@ import {
 
 const INITIAL_IDLE_DICE: DiceRoll = [1, 3, 5];
 
-function clampFrameDeltaMs(raw: number | null): number {
-  "worklet";
-  if (raw === null || !Number.isFinite(raw) || raw <= 0) return 16.67;
-  return raw > 80 ? 80 : raw;
-}
-
 export function useDiceStageMotion(isAnimating: boolean) {
   const staticPicture = useMemo(() => getCachedDiceStaticPicture(), []);
   const planShared = useSharedValue<DiceThrowAnimationPlan | null>(null);
   const elapsedMsShared = useSharedValue(0);
+  const startTimestampShared = useSharedValue<number | null>(null);
   const idleDiceShared = useSharedValue<DiceRoll>(INITIAL_IDLE_DICE);
   const isPinzoroSettledShared = useSharedValue(false);
 
@@ -37,10 +32,15 @@ export function useDiceStageMotion(isAnimating: boolean) {
       "worklet";
       const plan = planShared.value;
       if (plan === null || elapsedMsShared.value >= plan.totalDurationMs) return;
-      const next = elapsedMsShared.value + clampFrameDeltaMs(frameInfo.timeSincePreviousFrame);
-      elapsedMsShared.value = Math.min(next, plan.totalDurationMs);
+      if (startTimestampShared.value === null) {
+        startTimestampShared.value = frameInfo.timestamp;
+      }
+      elapsedMsShared.value = Math.min(
+        frameInfo.timestamp - startTimestampShared.value,
+        plan.totalDurationMs,
+      );
     },
-    [elapsedMsShared, planShared],
+    [elapsedMsShared, planShared, startTimestampShared],
   );
 
   const frameCallback = useFrameCallback(handleFrame, false);
@@ -56,10 +56,11 @@ export function useDiceStageMotion(isAnimating: boolean) {
       scheduleOnUI(() => {
         planShared.value = plan;
         elapsedMsShared.value = 0;
+        startTimestampShared.value = null;
         isPinzoroSettledShared.value = isPinzoro;
       });
     },
-    [elapsedMsShared, isPinzoroSettledShared, planShared],
+    [elapsedMsShared, isPinzoroSettledShared, planShared, startTimestampShared],
   );
 
   const finishAnimationOnUI = useCallback(
