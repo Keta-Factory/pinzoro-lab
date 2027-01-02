@@ -1,0 +1,147 @@
+appId: com.ku74n1.pinzorolab
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: ".*(サロンへ入る|ENTER THE SALON).*"
+    timeout: 90000
+- tapOn:
+    text: "Pinzoro Lab スタート画面"
+    waitToSettleTimeoutMs: 3000
+- extendedWaitUntil:
+    visible: "VIP TABLE GAMES"
+    timeout: 60000
+- tapOn:
+    text: ".*Open debugger to view warnings.*"
+    point: "94%,50%"
+    optional: true
+    waitToSettleTimeoutMs: 2000
+- takeScreenshot: 01-home
+- tapOn: ".*人狼で遊ぶ.*"
+- extendedWaitUntil:
+    visible: "対面人狼セットアップ"
+    timeout: 20000
+- assertVisible: "5人"
+- tapOn: "人狼の人数を増やす"
+- assertVisible: "人狼 2人"
+- tapOn: "参加人数を減らす"
+- assertVisible: "人狼 1人"
+- assertVisible: "投票を 1 回外すと負ける目安"
+- takeScreenshot: 02-setup
+- scrollUntilVisible:
+    element: "ゲームを開始する"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "ゲームを開始する"
+- assertVisible: "役職確認 1 / 4"
+- takeScreenshot: 03-role-handoff
+- tapOn: "終了"
+- assertVisible: "人狼を中断しますか？"
+- takeScreenshot: 04-leave-confirm
+- tapOn: "キャンセル"
+- tapOn: "自分の役職を見る"
+- assertVisible: "プレイヤー1 さんの役職"
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "自分の役職を見る"
+    timeout: 20000
+- assertNotVisible: "プレイヤー1 さんの役職"
+- takeScreenshot: 05-closed-after-background
+- evalScript: ${output.role = 0}
+- repeat:
+    times: 4
+    commands:
+      - evalScript: ${output.role = output.role + 1}
+      - tapOn: "自分の役職を見る"
+      - assertVisible: ".* さんの役職"
+      - takeScreenshot: 06-role-${output.role}
+      - tapOn: "確認した（画面を閉じる）"
+- assertVisible: "1日目の夜 1 / 4"
+- takeScreenshot: 07-night-handoff
+- evalScript: ${output.turn = 0}
+- repeat:
+    times: 4
+    commands:
+      - evalScript: ${output.turn = output.turn + 1}
+      - tapOn: "夜の画面を開く"
+      - tapOn:
+          text: "プレイヤー[1-4]"
+          index: 0
+      - takeScreenshot: 08-night1-action-${output.turn}
+      - tapOn: "この相手に決定する"
+      - assertVisible: "完了して画面を閉じる"
+      - takeScreenshot: 09-night1-result-${output.turn}
+      - tapOn: "完了して画面を閉じる"
+- assertVisible: "初日のため昨夜の襲撃はありませんでした"
+- takeScreenshot: 10-morning1
+- tapOn: "昼の議論へ進む"
+- assertVisible: "03:00"
+- tapOn: "＋1分"
+- assertVisible: "04:00"
+- tapOn: "開始"
+- extendedWaitUntil:
+    visible: "03:5[0-7]"
+    timeout: 15000
+- tapOn: "一時停止"
+- takeScreenshot: 11-discussion
+- tapOn: "投票へ進む"
+- tapOn: "議論に戻る（残り時間を保持）"
+- assertVisible: "03:[0-5][0-9]"
+- tapOn: "投票へ進む"
+- tapOn:
+    text: "プレイヤー[1-4]"
+    index: 0
+- scrollUntilVisible:
+    element: ".*さんを追放して確定"
+    direction: DOWN
+    timeout: 15000
+- takeScreenshot: 12-vote
+- tapOn: "追放なし"
+- tapOn: "追放なしで確定する"
+- assertVisible: "2日目の夜 1 / 4"
+- repeat:
+    times: 4
+    commands:
+      - evalScript: ${output.turn = output.turn + 1}
+      - tapOn: "夜の画面を開く"
+      - tapOn:
+          text: "プレイヤー[1-4]"
+          index: 0
+      - tapOn: "この相手に決定する"
+      - assertVisible: "完了して画面を閉じる"
+      - takeScreenshot: 13-night2-result-${output.turn}
+      - tapOn: "完了して画面を閉じる"
+- assertVisible: ".* さんが犠牲になりました"
+- takeScreenshot: 14-morning2
+- tapOn: "昼の議論へ進む"
+- assertVisible: "生存プレイヤー（3人）"
+- tapOn: "投票へ進む"
+- tapOn: "追放なし"
+- scrollUntilVisible:
+    element: "追放なしで確定する"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "追放なしで確定する"
+- assertVisible: "3日目の夜 1 / 3"
+- repeat:
+    times: 3
+    commands:
+      - tapOn: "夜の画面を開く"
+      - tapOn:
+          text: "プレイヤー[1-4]"
+          index: 0
+      - tapOn: "この相手に決定する"
+      - assertVisible: "完了して画面を閉じる"
+      - tapOn: "完了して画面を閉じる"
+- tapOn: "勝敗結果を見る"
+- assertVisible: "人狼陣営の勝利"
+- takeScreenshot: 15-finished
+- scrollUntilVisible:
+    element: "設定に戻る"
+    direction: DOWN
+    timeout: 15000
+- takeScreenshot: 16-finished-log
+- tapOn: "設定に戻る"
+- assertVisible: "対面人狼セットアップ"
